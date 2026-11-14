@@ -1,0 +1,48 @@
+# ==============================================================================
+# BLACKLIST OF FORBIDDEN TAGS
+# One tag or keyword per line. Case-insensitive.
+# Posts containing any of these tags will be automatically blocked.
+# ==============================================================================
+
+# --- AI Generated ---
+ai
+ai_generated
+novelai
+stable_diffusion
+midjourney
+synthetic_media
+generative_ai
+
+# --- Fetishes / Unwanted ---
+fart
+farting
+farts
+flatulence
+scat
+coprophilia
+feces
+poop
+defecation
+diaper
+watersports
+piss
+pissing
+urine
+urination
+vomit
+vomiting
+burp
+
+# --- Extreme Content / Body Horror ---
+gore
+guro
+snuff
+necrophilia
+mutilation
+cannibalism
+amputation
+amputee
+vore
+
+
+coprophagia

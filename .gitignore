@@ -1,0 +1,33 @@
+# Virtual environments
+.venv/
+venv/
+ENV/
+env/
+
+# Environment secrets and API tokens
+.env
+
+# Runtime data and SQLite databases
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/*.log
+data/tmp/
+*.db
+*.db-wal
+*.db-shm
+
+# Python bytecode and cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+
+# Operating system and editor artifacts
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
