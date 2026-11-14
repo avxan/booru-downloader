@@ -410,7 +410,7 @@ async def cmd_test(message: types.Message):
     # --- UNIFIED MULTI-PLATFORM TEST ---
     if is_unified:
         status_msg = await message.reply(
-            f"🔍 <b>Running diagnostics across all 5 platforms...</b>\n"
+            f"<b>Running diagnostics across all 5 platforms...</b>\n"
             f"• <b>Tag:</b> <code>{tags}</code>\n"
             f"• Checking API endpoints, credentials &amp; CDN chunk downloads...",
             parse_mode="HTML"
@@ -437,13 +437,13 @@ async def cmd_test(message: types.Message):
                 await status_msg.edit_text(text_table, parse_mode="HTML")
         except Exception as e:
             logger.error(f"Error during unified test: {e}", exc_info=True)
-            await status_msg.edit_text(f"❌ <b>Unified Test Error:</b> <code>{e}</code>", parse_mode="HTML")
+            await status_msg.edit_text(f"<b>Unified Test Error:</b> <code>{e}</code>", parse_mode="HTML")
         return
 
     # --- SINGLE SITE TEST (WITH PHOTO / DOCUMENT DELIVERY) ---
     site = single_site
     status_msg = await message.reply(
-        f"🔍 <b>Testing {site.upper()}...</b>\nConnecting to API and searching for <code>{tags}</code>...",
+        f"<b>Testing {site.upper()}...</b>\nConnecting to API and searching for <code>{tags}</code>...",
         parse_mode="HTML"
     )
 
@@ -451,15 +451,15 @@ async def cmd_test(message: types.Message):
         from sites import get_scraper
         scraper = get_scraper(site)
     except Exception as e:
-        await status_msg.edit_text(f"❌ <b>Error:</b> Unknown site <code>{site}</code>: {e}", parse_mode="HTML")
+        await status_msg.edit_text(f"<b>Error:</b> Unknown site <code>{site}</code>: {e}", parse_mode="HTML")
         return
 
     # Check Gelbooru credentials
     if site == "gb" and not (config.GELBOORU_API_KEY and config.GELBOORU_USER_ID):
         await status_msg.edit_text(
-            "❌ <b>Gelbooru Test Failed:</b>\n"
-            "<code>GELBOORU_API_KEY</code> and <code>GELBOORU_USER_ID</code> are not configured!\n"
-            "Open <code>/settings</code> ➔ Gelbooru Auth to configure them.",
+            "<b>Gelbooru Test Failed:</b>\n"
+            "<code>GELBOORU_API_KEY</code> and <code>GELBOORU_USER_ID</code> are not configured.\n"
+            "Open <code>/settings</code> -> Gelbooru Auth to configure them.",
             parse_mode="HTML"
         )
         return
@@ -469,7 +469,7 @@ async def cmd_test(message: types.Message):
         items = await scraper.fetch_page(tags, page=0, limit=1)
     except Exception as e:
         await status_msg.edit_text(
-            f"❌ <b>{site.upper()} API Error:</b>\n<code>{e}</code>",
+            f"<b>{site.upper()} API Error:</b>\n<code>{e}</code>",
             parse_mode="HTML"
         )
         return
@@ -478,7 +478,7 @@ async def cmd_test(message: types.Message):
 
     if items is None:
         await status_msg.edit_text(
-            f"❌ <b>{site.upper()} Test Failed:</b>\n"
+            f"<b>{site.upper()} Test Failed:</b>\n"
             f"Scraper returned <code>None</code> (HTTP Error / Authentication failure / Rate limit).\n"
             f"Check credentials or logs.",
             parse_mode="HTML"
@@ -487,7 +487,7 @@ async def cmd_test(message: types.Message):
 
     if len(items) == 0:
         await status_msg.edit_text(
-            f"⚠️ <b>{site.upper()} Test (0 posts found):</b>\n"
+            f"<b>{site.upper()} Test (0 posts found):</b>\n"
             f"• <b>API Response:</b> <code>200 OK</code> ({elapsed:.2f}s)\n"
             f"• <b>Tags:</b> <code>{tags}</code>\n"
             f"API connection works, but no posts match this tag on {site.upper()}.\n"
@@ -498,7 +498,7 @@ async def cmd_test(message: types.Message):
 
     post = items[0]
     await status_msg.edit_text(
-        f"⏳ <b>{site.upper()} API OK ({elapsed:.2f}s)!</b>\n"
+        f"<b>{site.upper()} API OK ({elapsed:.2f}s)</b>\n"
         f"Found post <code>#{post.remote_id}</code>. Downloading test file...",
         parse_mode="HTML"
     )
@@ -521,7 +521,7 @@ async def cmd_test(message: types.Message):
             async with s.get(post.file_url, timeout=timeout) as resp:
                 if resp.status != 200:
                     await status_msg.edit_text(
-                        f"❌ <b>Download Failed:</b> HTTP {resp.status} for URL <code>{post.file_url}</code>",
+                        f"<b>Download Failed:</b> HTTP {resp.status} for URL <code>{post.file_url}</code>",
                         parse_mode="HTML"
                     )
                     return
@@ -530,7 +530,7 @@ async def cmd_test(message: types.Message):
 
         file_size_mb = len(content) / (1024 * 1024)
         caption = (
-            f"✅ <b>{site.upper()} Download Test Passed!</b>\n"
+            f"<b>{site.upper()} Download Test Passed</b>\n"
             f"• <b>API Latency:</b> <code>{elapsed:.2f}s</code>\n"
             f"• <b>Post ID:</b> <code>#{post.remote_id}</code>\n"
             f"• <b>File Size:</b> <code>{file_size_mb:.2f} MB</code>\n"
@@ -558,7 +558,7 @@ async def cmd_test(message: types.Message):
             pass
 
     except Exception as e:
-        await status_msg.edit_text(f"❌ <b>Download/Send Error:</b> <code>{e}</code>", parse_mode="HTML")
+        await status_msg.edit_text(f"<b>Download/Send Error:</b> <code>{e}</code>", parse_mode="HTML")
     finally:
         try:
             if temp_file.exists():
@@ -618,16 +618,16 @@ async def cmd_follow(message: types.Message):
     if "gb" in sites_to_add and not (config.GELBOORU_API_KEY and config.GELBOORU_USER_ID):
         if sites_to_add == ["gb"]:
             await message.reply(
-                "⚠️ <b>Gelbooru API credentials are required!</b>\n\n"
-                "Gelbooru strictly restricts access to its API without authentication (returns 401 Unauthorized)\n"
+                "<b>Gelbooru API credentials are required</b>\n\n"
+                "Gelbooru restricts access to its API without authentication (returns 401 Unauthorized)\n"
                 "To use Gelbooru, configure <code>GELBOORU_USER_ID</code> and <code>GELBOORU_API_KEY</code> via <b>/settings</b> or in <code>.env</code>\n"
-                "<i>You can generate a free API key in your Gelbooru account (Options → My Account / API).</i>",
+                "<i>You can generate a free API key in your Gelbooru account (Options -> My Account / API).</i>",
                 parse_mode="HTML"
             )
             return
         else:
             sites_to_add.remove("gb")
-            gb_warning = "\n\n⚠️ <i>Gelbooru was skipped because GELBOORU_USER_ID and GELBOORU_API_KEY are not configured. You can add them in /settings.</i>"
+            gb_warning = "\n\n<i>Gelbooru was skipped because GELBOORU_USER_ID and GELBOORU_API_KEY are not configured. You can add them in /settings.</i>"
 
     for site in sites_to_add:
         await add_or_update_topic(
@@ -755,7 +755,7 @@ async def cmd_unfollow(message: types.Message):
         sites_str = ", ".join(t.site.upper() for t in tlist)
         tags_str = tlist[0].tags
         lines.append(f"• <b>Topic #{tid}</b> (<code>{sites_str}</code>): <code>{tags_str}</code>")
-        lines.append(f"  ➔ <code>/unfollow {tid}</code>\n")
+        lines.append(f"  -> <code>/unfollow {tid}</code>\n")
 
     await message.reply("\n".join(lines), parse_mode="HTML")
 

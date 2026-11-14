@@ -741,13 +741,12 @@ async def run_sender(bot: Bot):
                                 reply_markup=post_reply_markup
                             )
 
-                        # ZERO TOLERANCE FOR GENERAL TOPIC LEAKS:
-                        # If Telegram redirected the message because the topic was deleted, delete the message and purge the topic!
+                        # Verify message was sent to the requested topic rather than diverted to General
                         actual_tid = getattr(sent_msg, "message_thread_id", None) if sent_msg else None
                         if actual_tid != post.topic_id:
-                            logger.critical(
-                                f"TOPIC LEAK DETECTED! Message for topic #{post.topic_id} was diverted by Telegram to thread #{actual_tid} (General). "
-                                f"Deleting diverted message #{sent_msg.message_id} and purging topic #{post.topic_id} completely."
+                            logger.warning(
+                                f"Message for topic {post.topic_id} was redirected by Telegram to thread {actual_tid}. "
+                                f"Deleting message {sent_msg.message_id} and purging topic {post.topic_id}."
                             )
                             if sent_msg:
                                 try:
@@ -767,7 +766,7 @@ async def run_sender(bot: Bot):
                         )
                         logger.info(f"Post #{post.remote_id} ({post.site}) sent to topic {post.topic_id} (msg_id: {sent_msg.message_id})")
 
-                        # If this post has duplicates, cross-link all of them!
+                        # Cross-link duplicate posts if found
                         if matched_duplicates:
                             new_post_tg_link = f"https://t.me/c/{clean_chat_id}/{post.topic_id}/{sent_msg.message_id}"
                             new_link_tag = f"<a href='{new_post_tg_link}'>Post #{sent_msg.message_id}</a>"
@@ -799,19 +798,19 @@ async def run_sender(bot: Bot):
                                     logger.warning(f"Could not edit caption of duplicate post #{mp_id}: {e}")
 
                 except TelegramRetryAfter as e:
-                    logger.warning(f"FloodWait triggered! Sleeping for {e.retry_after} seconds.")
+                    logger.warning(f"Telegram FloodWait: sleeping for {e.retry_after}s.")
                     await asyncio.sleep(e.retry_after)
                     # Do not mark as failed; retry next loop
                     continue
                 except (TelegramServerError, TelegramNetworkError) as e:
-                    logger.warning(f"Telegram server/network transient error sending post {post.id}: {e}. Retrying in 5 seconds.")
+                    logger.warning(f"Telegram transient network error for post {post.id}: {e}. Retrying in 5s.")
                     await asyncio.sleep(5)
                     continue
                 except TelegramAPIError as e:
                     err_msg = str(e).lower()
                     logger.error(f"Telegram API error while sending post {post.id}: {e}")
                     if "thread not found" in err_msg or "message_thread_id_invalid" in err_msg:
-                        logger.warning(f"Topic #{post.topic_id} was deleted in Telegram! Hard-deleting topic and posts from DB.")
+                        logger.warning(f"Topic {post.topic_id} was deleted in Telegram. Purging topic from database.")
                         await delete_topic(post.chat_id, post.topic_id, purge_meta=True)
                         continue
                     if any(w in err_msg for w in (

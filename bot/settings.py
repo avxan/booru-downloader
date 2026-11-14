@@ -66,26 +66,26 @@ def get_settings_text() -> str:
 def get_settings_main_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [
-            InlineKeyboardButton(text="⏱ Poll Interval", callback_data="set:poll"),
-            InlineKeyboardButton(text="⚡ Send Delay", callback_data="set:send"),
+            InlineKeyboardButton(text="Poll Interval", callback_data="set:poll"),
+            InlineKeyboardButton(text="Send Delay", callback_data="set:send"),
         ],
         [
-            InlineKeyboardButton(text="🔍 Scrape Delay", callback_data="set:scrape"),
-            InlineKeyboardButton(text="👥 Admin IDs", callback_data="set:admins"),
+            InlineKeyboardButton(text="Scrape Delay", callback_data="set:scrape"),
+            InlineKeyboardButton(text="Admin IDs", callback_data="set:admins"),
         ],
         [
-            InlineKeyboardButton(text="💬 Default Chat ID", callback_data="set:chat"),
+            InlineKeyboardButton(text="Default Chat ID", callback_data="set:chat"),
         ],
         [
-            InlineKeyboardButton(text="🔑 Rule34 Auth", callback_data="set:rx"),
-            InlineKeyboardButton(text="🔑 e621 Auth", callback_data="set:en"),
+            InlineKeyboardButton(text="Rule34 Auth", callback_data="set:rx"),
+            InlineKeyboardButton(text="e621 Auth", callback_data="set:en"),
         ],
         [
-            InlineKeyboardButton(text="🔑 Gelbooru Auth", callback_data="set:gb"),
+            InlineKeyboardButton(text="Gelbooru Auth", callback_data="set:gb"),
         ],
         [
-            InlineKeyboardButton(text="🔄 Reload .env", callback_data="set:reload"),
-            InlineKeyboardButton(text="« Back to Admin", callback_data="admin:menu"),
+            InlineKeyboardButton(text="Reload .env", callback_data="set:reload"),
+            InlineKeyboardButton(text="Back to Admin", callback_data="admin:menu"),
         ]
     ])
 
@@ -646,7 +646,7 @@ async def cb_set_gb(callback: types.CallbackQuery):
         f"<b>Gelbooru API Credentials</b>\n\n"
         f"• <b>User ID:</b> <code>{config.GELBOORU_USER_ID or 'Not set'}</code>\n"
         f"• <b>API Key:</b> {mask_secret(config.GELBOORU_API_KEY)}\n\n"
-        f"⚠️ <b>Important:</b> Gelbooru strictly requires API credentials; anonymous requests return 401 Unauthorized.\n"
+        f"<b>Important:</b> Gelbooru strictly requires API credentials; anonymous requests return 401 Unauthorized.\n"
         f"Get your free key on Gelbooru: <i>Options → My Account / API</i>"
     )
     kb = InlineKeyboardMarkup(inline_keyboard=[

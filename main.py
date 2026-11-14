@@ -38,12 +38,12 @@ async def supervised_worker(name: str, coro_fn, *args):
             logger.info(f"Worker '{name}' cancelled")
             break
         except Exception as e:
-            logger.exception(f"CRITICAL: Worker '{name}' encountered an unhandled exception: {e}. Restarting in 5s...")
+            logger.exception(f"Worker '{name}' crashed: {e}. Restarting in 5s...")
             await asyncio.sleep(5)
 
 async def main():
     if not BOT_TOKEN or BOT_TOKEN == "your_bot_token_here":
-        logger.error("BOT_TOKEN missing! Write out BOT_TOKEN in .env")
+        logger.error("BOT_TOKEN is not set in .env")
         return
 
     # Initialize SQLite database

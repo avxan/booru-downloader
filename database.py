@@ -721,12 +721,10 @@ async def find_all_duplicate_posts(
     threshold: int = 4
 ) -> list[dict]:
     """
-    Finds ALL uploaded posts in the same forum topic that match current post
-    by exact MD5 or visual pHash (diff <= threshold).
-    Excludes any posts whitelisted against current_post_id.
+    Finds uploaded posts in the same forum topic matching the current post
+    by exact MD5 or visual pHash (Hamming distance <= threshold).
+    Excludes posts whitelisted for current_post_id.
     """
-    import imagehash
-
     whitelisted_ids = await get_duplicate_whitelist_for_post(current_post_id) if current_post_id > 0 else set()
     matches = {}
 

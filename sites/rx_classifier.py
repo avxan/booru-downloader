@@ -161,7 +161,7 @@ async def fetch_tag_type_from_api(session: aiohttp.ClientSession, tag: str) -> i
                             return 0
         except Exception as e:
             logger.warning(f"Rule34 live tag query error for '{t_clean}': {e}")
-            # NEVER cache 0 on network/timeout error so it can be retried properly
+            # Do not cache on network or timeout error to allow retry
             return 0
 
     return 0
@@ -173,8 +173,8 @@ async def classify_tags(
     source_url: str = ""
 ) -> tuple[list[str], list[str]]:
     """
-    Classifies a space-separated tag string strictly into (artists, characters)
-    based 100% on API responses. Zero fallbacks, zero guessing.
+    Classifies a space-separated tag string into (artists, characters)
+    using tag taxonomy data and API queries.
     """
     if not tags_str:
         return [], []
@@ -195,7 +195,7 @@ async def classify_tags(
 
         candidates.append(raw)
 
-    # 1. For Paheal ONLY: check dedicated Paheal artists database
+    # 1. Paheal: match candidates against Paheal artist list
     if site == "rp" and candidates:
         remaining = []
         for cand in candidates:

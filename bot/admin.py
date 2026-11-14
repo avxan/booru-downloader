@@ -30,7 +30,7 @@ def get_main_menu_kb() -> InlineKeyboardMarkup:
     buttons = [
         [
             InlineKeyboardButton(text=f"Blacklist ({total_tags})", callback_data="admin:bl:page:0"),
-            InlineKeyboardButton(text="Blacklist log 📋", callback_data="admin:bl:log"),
+            InlineKeyboardButton(text="Blacklist log", callback_data="admin:bl:log"),
         ],
         [
             InlineKeyboardButton(text="Topic stats", callback_data="admin:topics"),
@@ -45,11 +45,11 @@ def get_main_menu_kb() -> InlineKeyboardMarkup:
 def get_blacklist_log_kb() -> InlineKeyboardMarkup:
     buttons = [
         [
-            InlineKeyboardButton(text="📄 Download log file", callback_data="admin:bl:log:dl"),
-            InlineKeyboardButton(text="🔄 Refresh", callback_data="admin:bl:log"),
+            InlineKeyboardButton(text="Download log file", callback_data="admin:bl:log:dl"),
+            InlineKeyboardButton(text="Refresh", callback_data="admin:bl:log"),
         ],
         [
-            InlineKeyboardButton(text="◀️ Back to menu", callback_data="admin:menu"),
+            InlineKeyboardButton(text="Back to menu", callback_data="admin:menu"),
         ]
     ]
     return InlineKeyboardMarkup(inline_keyboard=buttons)
@@ -58,7 +58,7 @@ def format_blacklisted_items(items: list[dict]) -> str:
     if not items:
         return "<b>Blacklist Filtering Log</b>\n\n<i>No blacklisted posts recorded yet.</i>"
 
-    lines = ["🚫 <b>Blacklist Filtering Log (Recent):</b>\n"]
+    lines = ["<b>Blacklist Filtering Log (Recent):</b>\n"]
     for it in items:
         site = (it.get("site") or "").upper()
         rid = it.get("remote_id")
@@ -107,7 +107,7 @@ def get_tags_page_kb(page: int, tags: list[str]) -> tuple[str, InlineKeyboardMar
         InlineKeyboardButton(text="Search tag", callback_data="admin:bl:search"),
     ])
     keyboard.append([
-        InlineKeyboardButton(text="◀️ Back to menu", callback_data="admin:menu")
+        InlineKeyboardButton(text="Back to menu", callback_data="admin:menu")
     ])
 
     text = (
@@ -192,7 +192,7 @@ async def cmd_bl_log(message: types.Message):
             await message.reply("Blacklist log is empty")
             return
         doc = FSInputFile(config.BLACKLIST_LOG_PATH, filename="blacklist.log")
-        await message.reply_document(doc, caption="📋 <b>Full Blacklist Log</b>", parse_mode="HTML")
+        await message.reply_document(doc, caption="<b>Full Blacklist Log</b>", parse_mode="HTML")
         return
 
     items = await get_recent_blacklisted(12)
@@ -271,7 +271,7 @@ async def cb_bl_log_dl(callback: types.CallbackQuery):
 
     await callback.answer()
     doc = FSInputFile(config.BLACKLIST_LOG_PATH, filename="blacklist.log")
-    await callback.message.answer_document(doc, caption="📋 <b>Full Blacklist Log</b>", parse_mode="HTML")
+    await callback.message.answer_document(doc, caption="<b>Full Blacklist Log</b>", parse_mode="HTML")
 
 @router.callback_query(F.data.startswith("admin:bl:del:"))
 async def cb_bl_del(callback: types.CallbackQuery):
@@ -301,7 +301,7 @@ async def cb_bl_add_prompt(callback: types.CallbackQuery, state: FSMContext):
 
     await state.set_state(AdminStates.waiting_for_add)
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="◀️ Cancel", callback_data="admin:bl:page:0")]
+        [InlineKeyboardButton(text="Cancel", callback_data="admin:bl:page:0")]
     ])
     await callback.message.edit_text(
         "<b>Add tags to Blacklist</b>\n\n"
@@ -320,7 +320,7 @@ async def cb_bl_search_prompt(callback: types.CallbackQuery, state: FSMContext):
 
     await state.set_state(AdminStates.waiting_for_search)
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="◀️ Cancel", callback_data="admin:bl:page:0")]
+        [InlineKeyboardButton(text="Cancel", callback_data="admin:bl:page:0")]
     ])
     await callback.message.edit_text(
         "<b>Search Blacklist</b>\n\n"
@@ -393,7 +393,7 @@ async def msg_bl_search_input(message: types.Message, state: FSMContext):
         reply_text = f"Tags containing <code>{query}</code> were not found in Blacklist"
         kb = InlineKeyboardMarkup(inline_keyboard=[
             [
-                InlineKeyboardButton(text="◀️ Blacklist", callback_data="admin:bl:page:0"),
+                InlineKeyboardButton(text="Back to blacklist", callback_data="admin:bl:page:0"),
                 InlineKeyboardButton(text="Menu", callback_data="admin:menu")
             ]
         ])
@@ -406,7 +406,7 @@ async def msg_bl_search_input(message: types.Message, state: FSMContext):
                 InlineKeyboardButton(text="Delete", callback_data=f"admin:bl:del:{tag}:0")
             ])
         keyboard.append([
-            InlineKeyboardButton(text="◀️ Blacklist", callback_data="admin:bl:page:0"),
+            InlineKeyboardButton(text="Back to blacklist", callback_data="admin:bl:page:0"),
             InlineKeyboardButton(text="Menu", callback_data="admin:menu")
         ])
         kb = InlineKeyboardMarkup(inline_keyboard=keyboard)

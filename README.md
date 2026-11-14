@@ -1,4 +1,4 @@
-# Ruxx Telegram Bot
+# Booru Downloader (Telegram Bot)
 
 A self-hosted asynchronous daemon that monitors booru imageboards, archives media into Telegram forum topics, normalizes video formats, and cross-links duplicates.
 
@@ -6,7 +6,7 @@ A self-hosted asynchronous daemon that monitors booru imageboards, archives medi
 
 ## Overview
 
-Ruxx runs as an unattended background service designed for Telegram supergroups with forum topics enabled. Each forum topic can be bound to one or more booru search queries. The service maintains an internal SQLite database, manages historical archive backfilling, and schedules continuous polling.
+Booru Downloader runs as an unattended background service designed for Telegram supergroups with forum topics enabled. Each forum topic can be bound to one or more booru search queries. The service maintains an internal SQLite database, manages historical archive backfilling, and schedules continuous polling.
 
 The architecture decouples scraping from delivery through a producer-consumer model:
 
@@ -28,7 +28,7 @@ The architecture decouples scraping from delivery through a producer-consumer mo
 Pending posts are dispatched across active topics using a circular round-robin scheduler. This prevents high-volume or older tag archives from monopolizing the delivery queue, ensuring every followed topic receives steady updates.
 
 ### Native pHash Deduplication
-Images are checked against existing topic uploads using both exact file MD5 and 64-bit perceptual hashing. pHash Hamming distance is computed using native bitwise popcount operations, avoiding runtime matrix overhead. Detected duplicates are cross-linked in message captions with inline action controls.
+Images are checked against existing topic uploads using both exact file MD5 and 64-bit perceptual hashing. pHash Hamming distance is computed using native bitwise popcount operations. Detected duplicates are cross-linked in message captions with inline action controls.
 
 ### Transient Media Buffering
 Media files are downloaded sequentially to a temporary buffer and deleted immediately after delivery or failure. The bot does not retain an image cache on disk.
@@ -58,7 +58,6 @@ Multiple source codes can be combined with commas: `rx,gb` or `rp,nz`.
 
 ## Requirements
 
-- Linux (x86_64 or aarch64)
 - Python 3.10 or higher
 - FFmpeg (compiled with `libx264` and `aac`)
 - SQLite 3.35 or higher
@@ -69,8 +68,8 @@ Multiple source codes can be combined with commas: `rx,gb` or `rp,nz`.
 
 1. Clone repository:
    ```bash
-   git clone https://github.com/<your-username>/ruxx_tg_bot.git
-   cd ruxx_tg_bot
+   git clone https://github.com/avxan/booru_downloader_telegram.git
+   cd booru_downloader
    ```
 
 2. Create virtual environment:
@@ -140,10 +139,10 @@ Settings are loaded from `.env` on startup. Modifiable runtime settings can also
 
 These commands must be sent inside the target forum topic:
 
-- `/follow <site|all> <tags>`
+- `/follow [site|all] <tags>`
   Binds the topic to one or more tags on the specified booru source. Multiple sources can be bound to the same topic.
   ```text
-  /follow gb maomao_(kusuriya_no_hitorigoto) | maomao
+  /follow all frieren | frieren_(sousou_no_frieren)
   /follow all frieren
   ```
 - `/status`
@@ -191,19 +190,19 @@ Data is stored locally in SQLite (`data/bot.db`) operating in WAL (Write-Ahead L
 
 ## Deployment with Systemd
 
-To run Ruxx as a managed background service:
+To run Booru Downloader as a managed background service:
 
-1. Create a service file at `/etc/systemd/system/ruxx-bot.service`:
+1. Create a service file at `/etc/systemd/system/booru-bot.service`:
    ```ini
    [Unit]
-   Description=Ruxx Telegram Bot Service
+   Description=Booru Downloader Telegram Bot Service
    After=network.target
 
    [Service]
    Type=simple
    User=deck
-   WorkingDirectory=/home/deck/ruxx_tg_bot
-   ExecStart=/home/deck/ruxx_tg_bot/run.sh
+   WorkingDirectory=/home/deck/booru_downloader
+   ExecStart=/home/deck/booru_downloader/run.sh
    Restart=always
    RestartSec=5
    StandardOutput=journal
@@ -216,12 +215,12 @@ To run Ruxx as a managed background service:
 2. Reload systemd daemon and enable service:
    ```bash
    sudo systemctl daemon-reload
-   sudo systemctl enable --now ruxx-bot.service
+   sudo systemctl enable --now booru-bot.service
    ```
 
 3. Monitor service logs:
    ```bash
-   journalctl -u ruxx-bot.service -f
+   journalctl -u booru-bot.service -f
    ```
 
 ---
