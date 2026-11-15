@@ -211,8 +211,8 @@ To run Booru Downloader as a managed background service:
    [Service]
    Type=simple
    User=deck
-   WorkingDirectory=/home/deck/ruxx_tg_bot
-   ExecStart=/home/deck/ruxx_tg_bot/run.sh
+   WorkingDirectory=/home/deck/booru_downloader_telegram
+   ExecStart=/home/deck/booru_downloader_telegram/run.sh
    Restart=always
    RestartSec=5
    StandardOutput=journal

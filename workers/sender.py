@@ -384,7 +384,7 @@ async def run_sender(bot: Bot):
     last_memory_cleanup_time = asyncio.get_event_loop().time()
 
     headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) RuxxBot/1.0"
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) BooruDownloader/1.0"
     }
 
     connector = aiohttp.TCPConnector(resolver=NozomiResolver(), limit=50)

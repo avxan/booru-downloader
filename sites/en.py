@@ -33,7 +33,7 @@ class E621Scraper(BaseScraper):
     def _get_headers_and_auth(self):
         username = config.EN_LOGIN or "TelegramBotUser"
         headers = {
-            "User-Agent": f"RuxxTelegramBot/1.0 (by {username} on e621)"
+            "User-Agent": f"BooruDownloaderTelegram/1.0 (by {username} on e621)"
         }
         auth = None
         if config.EN_LOGIN and config.EN_API_KEY:
