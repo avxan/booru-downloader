@@ -1,4 +1,4 @@
-# Booru Downloader (Telegram Bot)
+# Ruxx Telegram Bot
 
 A self-hosted asynchronous daemon that monitors booru imageboards, archives media into Telegram forum topics, normalizes video formats, and cross-links duplicates.
 
@@ -6,7 +6,7 @@ A self-hosted asynchronous daemon that monitors booru imageboards, archives medi
 
 ## Overview
 
-Booru Downloader runs as an unattended background service designed for Telegram supergroups with forum topics enabled. Each forum topic can be bound to one or more booru search queries. The service maintains an internal SQLite database, manages historical archive backfilling, and schedules continuous polling.
+Ruxx runs as an unattended background service designed for Telegram supergroups with forum topics enabled. Each forum topic can be bound to one or more booru search queries. The service maintains an internal SQLite database, manages historical archive backfilling, and schedules continuous polling.
 
 The architecture decouples scraping from delivery through a producer-consumer model:
 
@@ -68,8 +68,8 @@ Multiple source codes can be combined with commas: `rx,gb` or `rp,nz`.
 
 1. Clone repository:
    ```bash
-   git clone https://github.com/avxan/booru_downloader_telegram.git
-   cd booru_downloader
+   git clone https://github.com/avxan/ruxx_tg_bot.git
+   cd ruxx_tg_bot
    ```
 
 2. Create virtual environment:
@@ -152,9 +152,18 @@ These commands must be sent inside the target forum topic:
 - `/resume [site]`
   Resumes post delivery for the topic.
 - `/unfollow [site]`
-  Removes the subscription and deletes related pending items from the database.
+  Removes the subscription and deletes related pending items from the database. Can also be called from General chat with a topic ID: `/unfollow <topic_id> [site]`.
 - `/clear [site]`
   Purges all unposted media files currently waiting in the topic queue.
+
+### General and Diagnostic Commands
+
+- `/start`
+  Displays the welcome menu and bot status.
+- `/help`
+  Displays the command reference and interactive query guide.
+- `/test [site|all] [tag]`
+  Runs live connection and latency diagnostics across booru APIs and CDN downloads (defaults to testing all platforms with tag `frieren`).
 
 ### Admin and Moderation Commands
 
@@ -165,14 +174,14 @@ These commands must be sent inside the target forum topic:
 - `/bl_list`
   Lists all currently active blacklisted tags.
 - `/bl_add <tags>`
-  Adds tags to the global blacklist file (`data/blacklist.txt`).
+  Adds tags to the global blacklist file (`blacklist.txt`).
   ```text
   /bl_add tag1, tag2, tag3
   ```
 - `/bl_del <tag>`
   Removes a tag from the global blacklist.
 - `/bl_log [dl]`
-  Shows recently filtered items with source links, or provides a direct download link to `blacklist.log`.
+  Shows recently filtered items with source links, or provides a direct download of `data/blacklist.log`.
 
 ---
 
@@ -185,24 +194,25 @@ Data is stored locally in SQLite (`data/bot.db`) operating in WAL (Write-Ahead L
 - `post_duplicates`: Manages bidirectional duplicate links between posts within the same forum thread.
 - `duplicate_whitelist`: Stores explicit overrides where an administrator marked two matched posts as non-duplicates.
 - `topic_meta`: Records metadata including pinned dashboard message IDs and custom topic naming.
+- `post_votes`: Stores member votes (upvotes/downvotes) submitted via inline buttons under posted media.
 
 ---
 
 ## Deployment with Systemd
 
-To run Booru Downloader as a managed background service:
+To run Ruxx as a managed background service:
 
-1. Create a service file at `/etc/systemd/system/booru-bot.service`:
+1. Create a service file at `/etc/systemd/system/ruxx-bot.service`:
    ```ini
    [Unit]
-   Description=Booru Downloader Telegram Bot Service
+   Description=Ruxx Telegram Bot Service
    After=network.target
 
    [Service]
    Type=simple
    User=deck
-   WorkingDirectory=/home/deck/booru_downloader
-   ExecStart=/home/deck/booru_downloader/run.sh
+   WorkingDirectory=/home/deck/ruxx_tg_bot
+   ExecStart=/home/deck/ruxx_tg_bot/run.sh
    Restart=always
    RestartSec=5
    StandardOutput=journal
@@ -215,12 +225,12 @@ To run Booru Downloader as a managed background service:
 2. Reload systemd daemon and enable service:
    ```bash
    sudo systemctl daemon-reload
-   sudo systemctl enable --now booru-bot.service
+   sudo systemctl enable --now ruxx-bot.service
    ```
 
 3. Monitor service logs:
    ```bash
-   journalctl -u booru-bot.service -f
+   journalctl -u ruxx-bot.service -f
    ```
 
 ---
