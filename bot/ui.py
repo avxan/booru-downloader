@@ -463,6 +463,7 @@ def format_help_rich() -> str:
 • <code>/follow [site(s)|all] [tags]</code> — bind topic to tags and start post collection<br/>
 • <code>/status</code> — view topic stats and pending queue<br/>
 • <code>/pause [site]</code> / <code>/resume [site]</code> — pause / resume delivery<br/>
+• <code>/refetch [site]</code> — resume deep archive backfill from previous position<br/>
 • <code>/unfollow [site]</code> — unsubscribe topic<br/>
 • <code>/clear [site]</code> — clear pending unposted queue</p>
 
@@ -508,6 +509,7 @@ def format_help_text() -> str:
 • <code>/follow [site(s)|all] [tags]</code> — bind topic to tags and start post collection
 • <code>/status</code> — view topic stats and pending queue
 • <code>/pause [site]</code> / <code>/resume [site]</code> — pause / resume delivery
+• <code>/refetch [site]</code> — resume deep archive backfill from previous position
 • <code>/unfollow [site]</code> — unsubscribe topic
 • <code>/clear [site]</code> — clear pending unposted queue
 

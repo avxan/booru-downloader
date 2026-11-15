@@ -17,7 +17,7 @@ class PahealScraper(BaseScraper):
             "Cookie": "ui-tnc-agreed=true"
         }
 
-    async def fetch_page(self, tags: str, page: int, limit: int = 100) -> list[PostItem]:
+    async def fetch_page(self, tags: str, page: int, limit: int = 100, **kwargs) -> list[PostItem]:
         # Handle logical OR (|) across multiple clauses concurrently
         if "|" in tags:
             clauses = [c.strip() for c in tags.split("|") if c.strip()]

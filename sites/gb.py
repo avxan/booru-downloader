@@ -16,7 +16,7 @@ class GelbooruScraper(BaseScraper):
             "Referer": "https://gelbooru.com/"
         }
 
-    async def fetch_page(self, tags: str, page: int, limit: int = 42) -> list[PostItem] | None:
+    async def fetch_page(self, tags: str, page: int, limit: int = 100, min_id: int | None = None, **kwargs) -> list[PostItem] | None:
         # Gelbooru strictly requires API credentials; anonymous access is disabled by Gelbooru
         if not (config.GELBOORU_API_KEY and config.GELBOORU_USER_ID):
             logger.warning(
@@ -29,7 +29,7 @@ class GelbooruScraper(BaseScraper):
         if "|" in tags:
             clauses = [c.strip() for c in tags.split("|") if c.strip()]
             if len(clauses) > 1:
-                results = await asyncio.gather(*(self.fetch_page(c, page, limit) for c in clauses))
+                results = await asyncio.gather(*(self.fetch_page(c, page, limit, min_id=min_id, **kwargs) for c in clauses))
                 valid_results = [r for r in results if r is not None]
                 if not valid_results and any(r is None for r in results):
                     return None
@@ -40,11 +40,20 @@ class GelbooruScraper(BaseScraper):
                 sorted_items = sorted(merged.values(), key=lambda x: x.remote_id, reverse=True)
                 return sorted_items[:limit]
 
+        query_tags = tags.strip()
+        effective_pid = page
+
+        # If min_id is provided, use ID-based cursor pagination (id:<min_id) at pid=0.
+        # This completely bypasses Gelbooru's 1000-post offset limit (pid 24) and insertion drift.
+        if min_id is not None and "id:<" not in query_tags:
+            query_tags = f"{query_tags} id:<{min_id}"
+            effective_pid = 0
+
         params = {
             "api_key": config.GELBOORU_API_KEY,
             "user_id": config.GELBOORU_USER_ID,
-            "tags": tags.strip(),
-            "pid": str(page),
+            "tags": query_tags,
+            "pid": str(effective_pid),
             "limit": str(limit)
         }
         timeout = aiohttp.ClientTimeout(total=20)
@@ -65,6 +74,8 @@ class GelbooruScraper(BaseScraper):
                             return []
 
                         post_data = data.get("post", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
+                        if isinstance(post_data, dict):
+                            post_data = [post_data]
                         if not post_data:
                             return []
 

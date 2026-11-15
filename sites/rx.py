@@ -28,7 +28,7 @@ class Rule34Scraper(BaseScraper):
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 BooruDownloader/1.0"
         }
 
-    async def fetch_page(self, tags: str, page: int, limit: int = 100) -> Optional[list[PostItem]]:
+    async def fetch_page(self, tags: str, page: int, limit: int = 100, **kwargs) -> Optional[list[PostItem]]:
         query_tags = format_rx_query(tags)
         params = {
             "page": "dapi",

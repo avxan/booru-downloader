@@ -5,6 +5,7 @@ from database import (
     get_all_active_topics,
     save_posts_batch,
     update_topic_progress,
+    get_topic_min_remote_id,
 )
 from blacklist import is_blacklisted
 from sites import get_scraper
@@ -48,7 +49,11 @@ async def run_collector():
                 page_to_fetch = 0 if topic.backfill_completed else topic.last_page
                 logger.info(f"Topic {topic.id} ({topic.site} - {topic.tags}): fetching page {page_to_fetch}")
 
-                items = await scraper.fetch_page(topic.tags, page_to_fetch)
+                min_id = None
+                if not topic.backfill_completed and page_to_fetch > 0:
+                    min_id = await get_topic_min_remote_id(topic.id)
+
+                items = await scraper.fetch_page(topic.tags, page_to_fetch, min_id=min_id)
                 
                 if items is None:
                     # Scraper encountered a network error, rate limit, or timeout. Do NOT close backfill!

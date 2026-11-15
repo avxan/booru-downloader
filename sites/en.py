@@ -40,7 +40,7 @@ class E621Scraper(BaseScraper):
             auth = aiohttp.BasicAuth(config.EN_LOGIN, config.EN_API_KEY)
         return headers, auth
 
-    async def fetch_page(self, tags: str, page: int, limit: int = 100) -> list[PostItem]:
+    async def fetch_page(self, tags: str, page: int, limit: int = 100, **kwargs) -> list[PostItem]:
         # e621 pages are 1-based
         page_num = max(1, page + 1)
         if page_num > 750:

@@ -323,6 +323,28 @@ async def set_topic_pause(chat_id: int, topic_id: int, is_paused: bool, site: Op
             )
         await db.commit()
 
+async def resume_topic_backfill(chat_id: int, topic_id: int, site: Optional[str] = None):
+    """Resets backfill_completed flag to 0 so collector resumes archiving older posts."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        if site:
+            await db.execute(
+                "UPDATE topics SET backfill_completed = 0 WHERE chat_id = ? AND topic_id = ? AND site = ?",
+                (chat_id, topic_id, site.lower().strip())
+            )
+        else:
+            await db.execute(
+                "UPDATE topics SET backfill_completed = 0 WHERE chat_id = ? AND topic_id = ?",
+                (chat_id, topic_id)
+            )
+        await db.commit()
+
+async def get_topic_min_remote_id(topic_db_id: int) -> Optional[int]:
+    """Returns the lowest remote_id recorded for a topic, used for cursor pagination."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT MIN(remote_id) FROM posts WHERE topic_id = ?", (topic_db_id,)) as cur:
+            row = await cur.fetchone()
+            return row[0] if row and row[0] is not None else None
+
 async def delete_topic(chat_id: int, topic_id: int, site: Optional[str] = None, purge_meta: bool = True):
     """
     Hard delete: completely removes topic, all its posts, votes,

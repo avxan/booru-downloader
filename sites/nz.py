@@ -52,7 +52,7 @@ class NozomiScraper(BaseScraper):
             "Referer": "https://nozomi.la/",
         }
 
-    async def fetch_page(self, tags: str, page: int, limit: int = 100) -> list[PostItem]:
+    async def fetch_page(self, tags: str, page: int, limit: int = 100, **kwargs) -> list[PostItem]:
         """
         Fetch a page (0-indexed) of posts matching the given tags from Nozomi.la.
         Supports single tags, multi-tag AND (spaces), negation (-tag), and logical OR (|).

@@ -20,6 +20,6 @@ class PostItem:
 
 class BaseScraper(ABC):
     @abstractmethod
-    async def fetch_page(self, tags: str, page: int, limit: int = 100) -> list[PostItem]:
+    async def fetch_page(self, tags: str, page: int, limit: int = 100, **kwargs) -> list[PostItem]:
         """Fetch a single page of results for given tags."""
         pass

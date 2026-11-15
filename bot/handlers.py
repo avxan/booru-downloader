@@ -13,6 +13,7 @@ from database import (
     get_topics_for_thread,
     delete_topic,
     set_topic_pause,
+    resume_topic_backfill,
     get_topic_stats,
     clear_topic_queue,
     save_topic_meta,
@@ -706,6 +707,34 @@ async def cmd_resume(message: types.Message):
     await set_topic_pause(message.chat.id, topic_id, is_paused=False, site=target_site)
     target_text = f"for <code>{target_site.upper()}</code>" if target_site else "for all sources"
     await message.reply(f"Post delivery to this topic {target_text} has been <b>resumed</b>", parse_mode="HTML")
+    await refresh_topic_dashboard(message.bot, message.chat.id, topic_id)
+
+@router.message(Command("refetch", "backfill"))
+async def cmd_refetch(message: types.Message):
+    if not await is_authorized(message):
+        await message.reply("You do not have permission to configure the bot")
+        return
+
+    topic_id = message.message_thread_id
+    if not topic_id:
+        await message.reply("This command must be called inside a forum topic", parse_mode="HTML")
+        return
+
+    topics = await get_topics_for_thread(message.chat.id, topic_id)
+    if not topics:
+        await message.reply("This topic is not monitored. Use <code>/follow</code>", parse_mode="HTML")
+        return
+
+    args = (message.text or "").split()
+    target_site = args[1].lower() if len(args) > 1 and args[1].lower() in SUPPORTED_SITES else None
+
+    await resume_topic_backfill(message.chat.id, topic_id, site=target_site)
+    target_text = f"for <code>{target_site.upper()}</code>" if target_site else "for all sources"
+    await message.reply(
+        f"Archive backfill {target_text} has been <b>resumed</b>.\n"
+        f"<i>The collector will continue downloading older posts from where it previously stopped down to the start of the archive.</i>",
+        parse_mode="HTML"
+    )
     await refresh_topic_dashboard(message.bot, message.chat.id, topic_id)
 
 @router.message(Command("unfollow"))
