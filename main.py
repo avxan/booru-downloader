@@ -21,7 +21,7 @@ logging.basicConfig(
         logging.StreamHandler(sys.stdout)
     ]
 )
-logger = logging.getLogger("RuxxBot")
+logger = logging.getLogger("BooruDownloader")
 
 async def supervised_worker(name: str, coro_fn, *args):
     """

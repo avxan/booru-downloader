@@ -368,7 +368,7 @@ def format_help_rich() -> str:
     """
     Formats comprehensive help using Telegram Rich Message (<table bordered striped>).
     """
-    return """<p><b>Ruxx Telegram Bot — Commands &amp; Syntax Guide</b></p>
+    return """<p><b>Booru Downloader (Telegram Bot) — Commands &amp; Syntax Guide</b></p>
 
 <p><b>Platform Requirements &amp; API Authentication:</b></p>
 <table bordered striped>
@@ -444,7 +444,7 @@ def format_help_text() -> str:
     """
     Standard HTML fallback for /help command.
     """
-    return """<b>Ruxx Telegram Bot — Commands &amp; Syntax Guide</b>
+    return """<b>Booru Downloader (Telegram Bot) — Commands &amp; Syntax Guide</b>
 
 <b>Platform Requirements &amp; Authentication:</b>
 <pre>

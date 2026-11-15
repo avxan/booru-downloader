@@ -127,7 +127,7 @@ async def cmd_admin(message: types.Message, state: FSMContext):
 
     await state.clear()
     text = (
-        "<b>Ruxx Bot Admin Panel</b>\n\n"
+        "<b>Booru Downloader Admin Panel</b>\n\n"
         "Manage the blacklist, add or remove unwanted tags, and view topic status"
     )
     await message.reply(text, reply_markup=get_main_menu_kb(), parse_mode="HTML")
@@ -218,7 +218,7 @@ async def cb_admin_menu(callback: types.CallbackQuery, state: FSMContext):
 
     await state.clear()
     text = (
-        "<b>Ruxx Bot Admin Panel</b>\n\n"
+        "<b>Booru Downloader Admin Panel</b>\n\n"
         "Select an option:"
     )
     await callback.message.edit_text(text, reply_markup=get_main_menu_kb(), parse_mode="HTML")

@@ -1,4 +1,4 @@
-# Ruxx Telegram Bot
+# Booru Downloader (Telegram Bot)
 
 A self-hosted asynchronous daemon that monitors booru imageboards, archives media into Telegram forum topics, normalizes video formats, and cross-links duplicates.
 
@@ -6,7 +6,7 @@ A self-hosted asynchronous daemon that monitors booru imageboards, archives medi
 
 ## Overview
 
-Ruxx runs as an unattended background service designed for Telegram supergroups with forum topics enabled. Each forum topic can be bound to one or more booru search queries. The service maintains an internal SQLite database, manages historical archive backfilling, and schedules continuous polling.
+Booru Downloader runs as an unattended background service designed for Telegram supergroups with forum topics enabled. Each forum topic can be bound to one or more booru search queries. The service maintains an internal SQLite database, manages historical archive backfilling, and schedules continuous polling.
 
 The architecture decouples scraping from delivery through a producer-consumer model:
 
@@ -68,8 +68,8 @@ Multiple source codes can be combined with commas: `rx,gb` or `rp,nz`.
 
 1. Clone repository:
    ```bash
-   git clone https://github.com/avxan/ruxx_tg_bot.git
-   cd ruxx_tg_bot
+   git clone https://github.com/avxan/booru_downloader_telegram.git
+   cd booru_downloader_telegram
    ```
 
 2. Create virtual environment:
@@ -200,12 +200,12 @@ Data is stored locally in SQLite (`data/bot.db`) operating in WAL (Write-Ahead L
 
 ## Deployment with Systemd
 
-To run Ruxx as a managed background service:
+To run Booru Downloader as a managed background service:
 
-1. Create a service file at `/etc/systemd/system/ruxx-bot.service`:
+1. Create a service file at `/etc/systemd/system/booru-downloader.service`:
    ```ini
    [Unit]
-   Description=Ruxx Telegram Bot Service
+   Description=Booru Downloader Telegram Bot Service
    After=network.target
 
    [Service]
@@ -225,12 +225,12 @@ To run Ruxx as a managed background service:
 2. Reload systemd daemon and enable service:
    ```bash
    sudo systemctl daemon-reload
-   sudo systemctl enable --now ruxx-bot.service
+   sudo systemctl enable --now booru-downloader.service
    ```
 
 3. Monitor service logs:
    ```bash
-   journalctl -u ruxx-bot.service -f
+   journalctl -u booru-downloader.service -f
    ```
 
 ---

@@ -217,7 +217,7 @@ async def cmd_start(message: types.Message, state: FSMContext):
         return
 
     text = (
-        "<b>Ruxx Telegram Bot</b>\n\n"
+        "<b>Booru Downloader (Telegram Bot)</b>\n\n"
         "Welcome! I am an automated bot that monitors and downloads artwork from popular Booru platforms into Telegram forum topics\n\n"
         "To view the list of available commands, site abbreviations, and tag syntax, send <b>/help</b>"
     )
