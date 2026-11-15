@@ -21,9 +21,7 @@ def format_caption(site: str, remote_id: int, source_url: Optional[str] = None, 
     }
     site_display = site_names.get(site.lower(), site.upper())
 
-    lines = [
-        f"<b>{site_display}</b>"
-    ]
+    site_line = f"<b>{site_display}</b>"
 
     artist_list = []
     if artists:
@@ -35,30 +33,13 @@ def format_caption(site: str, remote_id: int, source_url: Optional[str] = None, 
     artist_list = list(dict.fromkeys(artist_list))
 
     if artist_list:
-        label = "Artist" if len(artist_list) == 1 else "Artists"
+        art_label = "Artist" if len(artist_list) == 1 else "Artists"
         formatted_artists = ", ".join(f"<code>{a}</code>" for a in artist_list)
-        lines.append(f"• <b>{label}:</b> {formatted_artists}")
+        artist_line = f"• <b>{art_label}:</b> {formatted_artists}"
     else:
-        lines.append("• <b>Artist:</b> <code>unknown</code>")
+        artist_line = "• <b>Artist:</b> <code>unknown</code>"
 
-    # Parse characters (filtering out any series/franchise tags)
-    char_list = []
-    if characters:
-        for c in characters.split(","):
-            clean_c = c.strip()
-            if clean_c and not is_series_or_copyright(clean_c):
-                char_list.append(clean_c)
-    char_list = list(dict.fromkeys(char_list))
-
-    if char_list:
-        label = "Character" if len(char_list) == 1 else "Characters"
-        formatted_chars = ", ".join(f"<code>{c}</code>" for c in char_list[:4])
-        lines.append(f"• <b>{label}:</b> {formatted_chars}")
-    else:
-        lines.append("• <b>Character:</b> <code>unknown</code>")
-
-    if total_parts > 1:
-        lines.append(f"• <b>Part:</b> <code>{part_index + 1}/{total_parts}</code>")
+    part_line = f"• <b>Part:</b> <code>{part_index + 1}/{total_parts}</code>" if total_parts > 1 else ""
 
     # Direct link to the post itself
     if source_url:
@@ -101,12 +82,64 @@ def format_caption(site: str, remote_id: int, source_url: Optional[str] = None, 
             return f"<a href='{orig_tg}'>Post #{orig_msg_id}</a>"
         return str(info)
 
+    dup_line = ""
     if duplicate_info:
         dup_str = build_dup_str(duplicate_info, max_chars=400)
         if dup_str:
-            lines.append(f"\n<b>Duplicate:</b> {dup_str}")
+            dup_line = f"\n<b>Duplicate:</b> {dup_str}"
 
-    lines.append(f"\n<a href='{direct_link}'>Source</a>")
+    source_line = f"\n<a href='{direct_link}'>Source</a>"
+
+    # Calculate fixed non-character length
+    other_parts = [site_line, artist_line]
+    if part_line:
+        other_parts.append(part_line)
+    if dup_line:
+        other_parts.append(dup_line)
+    other_parts.append(source_line)
+    fixed_len = sum(len(p) for p in other_parts) + len(other_parts)
+
+    # Parse characters (filtering out any series/franchise tags)
+    char_list = []
+    if characters:
+        for c in characters.split(","):
+            clean_c = c.strip()
+            if clean_c and not is_series_or_copyright(clean_c):
+                char_list.append(clean_c)
+    char_list = list(dict.fromkeys(char_list))
+
+    if char_list:
+        char_label = "Character" if len(char_list) == 1 else "Characters"
+        prefix = f"• <b>{char_label}:</b> "
+        avail = max(60, 1014 - fixed_len - len(prefix))
+
+        chosen_chars = []
+        cur_len = 0
+        for idx, c in enumerate(char_list):
+            item_str = f"<code>{c}</code>"
+            needed = len(item_str) + (2 if chosen_chars else 0)
+            rem_count = len(char_list) - (idx + 1)
+            rem_suffix = f" (+{rem_count})" if rem_count > 0 else ""
+
+            if (cur_len + needed + len(rem_suffix) <= avail) or not chosen_chars:
+                chosen_chars.append(item_str)
+                cur_len += needed
+            else:
+                rem = len(char_list) - len(chosen_chars)
+                if rem > 0:
+                    chosen_chars.append(f"(+{rem})")
+                break
+
+        char_line = f"{prefix}{', '.join(chosen_chars)}"
+    else:
+        char_line = "• <b>Character:</b> <code>unknown</code>"
+
+    lines = [site_line, artist_line, char_line]
+    if part_line:
+        lines.append(part_line)
+    if dup_line:
+        lines.append(dup_line)
+    lines.append(source_line)
 
     caption = "\n".join(lines)
     if len(caption) <= 1024:
