@@ -59,7 +59,7 @@ class GelbooruScraper(BaseScraper):
                         try:
                             data = json.loads(text)
                         except Exception as json_err:
-                            if "<posts count=\"0\"" in text or not text.strip():
+                            if "<posts count=\"0\"" in text or "Too deep" in text or not text.strip():
                                 return []
                             logger.warning(f"Gelbooru JSON parse error on page {page} ({json_err}): {text[:100]}")
                             return []
