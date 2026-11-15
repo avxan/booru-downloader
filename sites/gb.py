@@ -1,5 +1,6 @@
 import asyncio
 import aiohttp
+import json
 import logging
 from .base import BaseScraper, PostItem
 import config
@@ -57,10 +58,10 @@ class GelbooruScraper(BaseScraper):
 
                         try:
                             data = json.loads(text)
-                        except Exception:
+                        except Exception as json_err:
                             if "<posts count=\"0\"" in text or not text.strip():
                                 return []
-                            logger.warning(f"Gelbooru non-JSON response on page {page}: {text[:100]}")
+                            logger.warning(f"Gelbooru JSON parse error on page {page} ({json_err}): {text[:100]}")
                             return []
 
                         post_data = data.get("post", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
