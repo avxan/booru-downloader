@@ -215,6 +215,8 @@ To run Booru Downloader as a managed background service:
    ExecStart=/home/user/booru_downloader_telegram/run.sh
    Restart=always
    RestartSec=5
+   Nice=10
+   CPUQuota=80%
    StandardOutput=journal
    StandardError=journal
 
