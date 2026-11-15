@@ -124,7 +124,6 @@ async def convert_to_telegram_mp4(src_path: Path, dest_path: Path) -> bool:
         if has_audio:
             cmd = [
                 "ffmpeg",
-                "-threads", "1",
                 "-i", str(src_path),
                 "-c:v", "libx264",
                 "-pix_fmt", "yuv420p",
@@ -140,7 +139,6 @@ async def convert_to_telegram_mp4(src_path: Path, dest_path: Path) -> bool:
             # GIF or silent video: inject silent AAC audio so Telegram treats it as a full video
             cmd = [
                 "ffmpeg",
-                "-threads", "1",
                 "-i", str(src_path),
                 "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100",
                 "-c:v", "libx264",
