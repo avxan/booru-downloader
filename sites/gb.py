@@ -51,8 +51,22 @@ class GelbooruScraper(BaseScraper):
             try:
                 async with session.get(self.API_URL, params=params) as resp:
                     if resp.status == 200:
-                        data = await resp.json(content_type=None)
+                        text = await resp.text()
+                        if not text.strip() or text.strip() in ("[]", "{}"):
+                            return []
+
+                        try:
+                            data = json.loads(text)
+                        except Exception:
+                            if "<posts count=\"0\"" in text or not text.strip():
+                                return []
+                            logger.warning(f"Gelbooru non-JSON response on page {page}: {text[:100]}")
+                            return []
+
                         post_data = data.get("post", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
+                        if not post_data:
+                            return []
+
                         items = []
                         for item in post_data:
                             remote_id = int(item.get("id", 0))
