@@ -1,5 +1,8 @@
 import re
+import io
+import os
 from typing import Optional
+from PIL import Image, ImageDraw, ImageFont
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 from sites.rx_classifier import is_series_or_copyright
 
@@ -246,6 +249,74 @@ def get_duplicate_kb(post_id: int) -> InlineKeyboardMarkup:
             InlineKeyboardButton(text="Not a duplicate", callback_data=f"not_dupe:{post_id}")
         ]
     ])
+
+_DELETED_PLACEHOLDER_BYTES: Optional[bytes] = None
+
+def get_deleted_placeholder_bytes() -> bytes:
+    """
+    Returns bytes of a 600x600 dark square with centered 'DELETED' text.
+    Caches the result in memory and on disk under data/deleted.png.
+    """
+    global _DELETED_PLACEHOLDER_BYTES
+    if _DELETED_PLACEHOLDER_BYTES is not None:
+        return _DELETED_PLACEHOLDER_BYTES
+
+    base_dir = os.path.dirname(os.path.dirname(__file__))
+    file_path = os.path.join(base_dir, "data", "deleted.png")
+    if os.path.exists(file_path):
+        try:
+            with open(file_path, "rb") as f:
+                _DELETED_PLACEHOLDER_BYTES = f.read()
+                return _DELETED_PLACEHOLDER_BYTES
+        except Exception:
+            pass
+
+    size = 600
+    img = Image.new("RGB", (size, size), color=(18, 18, 18))
+    draw = ImageDraw.Draw(img)
+
+    text = "DELETED"
+    font = None
+    font_paths = [
+        "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/ttf-dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/noto/NotoSans-Bold.ttf",
+        "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",
+    ]
+    for fp in font_paths:
+        if os.path.exists(fp):
+            try:
+                font = ImageFont.truetype(fp, 64)
+                break
+            except Exception:
+                pass
+    if font is None:
+        try:
+            font = ImageFont.load_default(size=40)
+        except TypeError:
+            font = ImageFont.load_default()
+
+    try:
+        bbox = draw.textbbox((0, 0), text, font=font)
+        w = bbox[2] - bbox[0]
+        h = bbox[3] - bbox[1]
+    except Exception:
+        w, h = 200, 50
+
+    draw.text(((size - w) / 2, (size - h) / 2), text, fill=(200, 200, 200), font=font)
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    _DELETED_PLACEHOLDER_BYTES = buf.getvalue()
+
+    try:
+        os.makedirs(os.path.dirname(file_path), exist_ok=True)
+        with open(file_path, "wb") as f:
+            f.write(_DELETED_PLACEHOLDER_BYTES)
+    except Exception:
+        pass
+
+    return _DELETED_PLACEHOLDER_BYTES
 
 def format_dashboard_rich(topic_name: str, topic_id: int, topics: list = None) -> str:
     """

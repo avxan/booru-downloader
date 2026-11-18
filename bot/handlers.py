@@ -3,7 +3,7 @@ import logging
 from aiogram import Router, types, F
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
-from aiogram.types import InputRichMessage, EphemeralMessageParameters, ReplyParameters, FSInputFile
+from aiogram.types import InputRichMessage, EphemeralMessageParameters, ReplyParameters, FSInputFile, BufferedInputFile, InputMediaPhoto
 from aiogram.exceptions import TelegramBadRequest
 import aiohttp
 import time
@@ -39,6 +39,7 @@ from bot.ui import (
     get_duplicate_kb,
     remove_duplicate_from_caption,
     strip_all_duplicates_from_caption,
+    get_deleted_placeholder_bytes,
 )
 
 logger = logging.getLogger(__name__)
@@ -920,11 +921,50 @@ async def cb_delete_duplicate(callback: types.CallbackQuery):
     # 1. Fetch all linked duplicate posts BEFORE deleting
     linked_posts = await get_linked_duplicate_posts(post_id)
 
-    # 2. Delete message from Telegram
+    # 2. Delete message from Telegram (with fallback for messages >48h)
+    deleted_from_tg = False
     try:
         await callback.bot.delete_message(chat_id=chat_id, message_id=this_msg_id)
+        deleted_from_tg = True
     except Exception as e:
         logger.warning(f"Could not delete message #{this_msg_id}: {e}")
+
+    if not deleted_from_tg:
+        try:
+            placeholder_bytes = get_deleted_placeholder_bytes()
+            media = InputMediaPhoto(
+                media=BufferedInputFile(placeholder_bytes, filename="deleted.png"),
+                caption="<b>DELETED</b>",
+                parse_mode="HTML"
+            )
+            await callback.bot.edit_message_media(
+                chat_id=chat_id,
+                message_id=this_msg_id,
+                media=media,
+                reply_markup=None
+            )
+            await update_post_caption(post_id, "<b>DELETED</b>")
+        except Exception as e_media:
+            logger.warning(f"Could not edit media for post #{post_id} (#{this_msg_id}): {e_media}")
+            try:
+                await callback.bot.edit_message_caption(
+                    chat_id=chat_id,
+                    message_id=this_msg_id,
+                    caption="<b>DELETED</b>",
+                    parse_mode="HTML",
+                    reply_markup=None
+                )
+                await update_post_caption(post_id, "<b>DELETED</b>")
+            except Exception as e_cap:
+                logger.warning(f"Could not edit caption for post #{post_id} (#{this_msg_id}): {e_cap}")
+                try:
+                    await callback.bot.edit_message_reply_markup(
+                        chat_id=chat_id,
+                        message_id=this_msg_id,
+                        reply_markup=None
+                    )
+                except Exception:
+                    pass
 
     # 3. Mark post as deleted in DB and unlink
     await mark_post_status(post_id, "deleted")
@@ -960,7 +1000,13 @@ async def cb_delete_duplicate(callback: types.CallbackQuery):
             except Exception as e:
                 logger.warning(f"Could not update linked post #{l_id} caption after deletion: {e}")
 
-    await callback.answer("Duplicate message deleted")
+    try:
+        if deleted_from_tg:
+            await callback.answer("Duplicate message deleted")
+        else:
+            await callback.answer("Replaced with DELETED placeholder (older than 48h)")
+    except Exception:
+        pass
 
 
 @router.callback_query(F.data.startswith("not_dupe:"))
