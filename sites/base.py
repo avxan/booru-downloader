@@ -53,9 +53,13 @@ class BaseScraper(ABC):
         if len(branches) == 1:
             return await self.fetch_branch(branches[0], page, limit=limit, min_id=min_id, **kwargs)
 
-        results = await asyncio.gather(
-            *(self.fetch_branch(branch, page, limit=limit, min_id=min_id, **kwargs) for branch in branches)
-        )
+        # Fetch OR branches sequentially with a short delay to avoid burst 429 rate limits
+        results: list[Optional[list[PostItem]]] = []
+        for idx, branch in enumerate(branches):
+            if idx > 0:
+                await asyncio.sleep(0.5)
+            results.append(await self.fetch_branch(branch, page, limit=limit, min_id=min_id, **kwargs))
+
         valid_results = [r for r in results if r is not None]
         if not valid_results and any(r is None for r in results):
             return None

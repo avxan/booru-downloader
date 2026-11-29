@@ -53,7 +53,12 @@ class E621Scraper(BaseScraper):
                         return None
                     
                     data = await response.json(content_type=None)
-                    posts = data.get("posts", [])
+                    if isinstance(data, list):
+                        posts = data
+                    elif isinstance(data, dict):
+                        posts = data.get("posts", [])
+                    else:
+                        posts = []
                     if not posts:
                         return []
 
