@@ -5,9 +5,16 @@ from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.types import InputRichMessage, EphemeralMessageParameters, ReplyParameters, FSInputFile, BufferedInputFile, InputMediaPhoto
 from aiogram.exceptions import TelegramBadRequest
+import html
 import aiohttp
 import time
 import config
+from sites.query_parser import (
+    QuerySyntaxError,
+    UnsupportedSiteFilterError,
+    compile_query_for_site,
+    parse_query_to_dnf,
+)
 from database import (
     add_or_update_topic,
     get_topics_for_thread,
@@ -276,6 +283,17 @@ async def run_single_site_diagnostic(site: str, tags: str) -> dict:
         scraper = get_scraper(site)
         posts = await scraper.fetch_page(tags, page=0, limit=1)
         api_time = time.monotonic() - t0
+    except (QuerySyntaxError, UnsupportedSiteFilterError) as qerr:
+        return {
+            "site": site,
+            "name": name,
+            "api_time": None,
+            "cdn_time": None,
+            "post_id": None,
+            "status": "WARN",
+            "details": "Unsupported query",
+            "error_hint": html.escape(str(qerr)),
+        }
     except Exception as e:
         return {
             "site": site,
@@ -469,6 +487,12 @@ async def cmd_test(message: types.Message):
     start_time = time.monotonic()
     try:
         items = await scraper.fetch_page(tags, page=0, limit=1)
+    except (QuerySyntaxError, UnsupportedSiteFilterError) as qerr:
+        await status_msg.edit_text(
+            f"<b>{site.upper()} Query Error:</b>\n<code>{html.escape(str(qerr))}</code>",
+            parse_mode="HTML"
+        )
+        return
     except Exception as e:
         await status_msg.edit_text(
             f"<b>{site.upper()} API Error:</b>\n<code>{e}</code>",
@@ -615,6 +639,21 @@ async def cmd_follow(message: types.Message):
         await message.reply("Please specify at least one tag to search", parse_mode="HTML")
         return
 
+    # Validate unified boolean query syntax before touching sites or DB
+    try:
+        parse_query_to_dnf(tags)
+    except QuerySyntaxError as qerr:
+        await message.reply(
+            f"<b>Invalid tag query syntax:</b>\n<code>{html.escape(str(qerr))}</code>\n\n"
+            "<b>Syntax rules:</b>\n"
+            "• <code>space</code> = AND, <code>|</code> = OR, <code>-</code> = NOT, <code>(...)</code> = group\n"
+            "• Negating a group: <code>-(animated | ai_generated)</code>\n"
+            "• Every branch needs at least one positive tag\n"
+            "• Precedence: <code>NOT &gt; AND &gt; OR</code>",
+            parse_mode="HTML"
+        )
+        return
+
     # Check if Gelbooru is requested without required API credentials
     gb_warning = ""
     if "gb" in sites_to_add and not (config.GELBOORU_API_KEY and config.GELBOORU_USER_ID):
@@ -631,7 +670,34 @@ async def cmd_follow(message: types.Message):
             sites_to_add.remove("gb")
             gb_warning = "\n\n<i>Gelbooru was skipped because GELBOORU_USER_ID and GELBOORU_API_KEY are not configured. You can add them in /settings.</i>"
 
+    # Variant A: filter out sites that do not support the query's meta-filters/wildcards and warn the user
+    supported_sites: list[str] = []
+    skipped_reasons: list[str] = []
     for site in sites_to_add:
+        try:
+            compile_query_for_site(tags, site)
+            supported_sites.append(site)
+        except UnsupportedSiteFilterError as uerr:
+            skipped_reasons.append(f"• <b>{site.upper()}:</b> {html.escape(uerr.reason)}")
+
+    if not supported_sites:
+        reasons_text = "\n".join(skipped_reasons)
+        await message.reply(
+            f"<b>Query cannot be used on the selected site(s):</b>\n{reasons_text}\n\n"
+            "<i>Remove unsupported filters (e.g. <code>rating:</code>, <code>score:</code>, <code>*</code>) "
+            "or choose a platform that supports them (<code>rx</code>, <code>en</code>, <code>gb</code>).</i>",
+            parse_mode="HTML"
+        )
+        return
+
+    filter_warning = ""
+    if skipped_reasons:
+        filter_warning = (
+            "\n\n<b>Skipped unsupported sites:</b>\n"
+            + "\n".join(skipped_reasons)
+        )
+
+    for site in supported_sites:
         await add_or_update_topic(
             chat_id=message.chat.id,
             topic_id=topic_id,
@@ -639,13 +705,13 @@ async def cmd_follow(message: types.Message):
             tags=tags
         )
 
-    sites_str = ", ".join(s.upper() for s in sites_to_add)
+    sites_str = ", ".join(s.upper() for s in supported_sites)
     await message.reply(
         f"<b>Topic linked successfully!</b>\n\n"
         f"• <b>Sites:</b> <code>{sites_str}</code>\n"
-        f"• <b>Tags:</b> <code>{tags}</code>\n\n"
+        f"• <b>Tags:</b> <code>{html.escape(tags)}</code>\n\n"
         f"<i>Collector started archiving posts. Posts will be delivered chronologically from oldest to newest with safe rate limits.</i>"
-        f"{gb_warning}",
+        f"{gb_warning}{filter_warning}",
         parse_mode="HTML"
     )
     # Refresh/create pinned rich dashboard

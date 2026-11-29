@@ -29,7 +29,8 @@ SCRAPE_INTERVAL_SECONDS: float = float(os.getenv("SCRAPE_INTERVAL_SECONDS", "2.0
 POLL_INTERVAL_MINUTES: float = float(os.getenv("POLL_INTERVAL_MINUTES", "60.0"))
 POLL_INTERVAL_SECONDS: float = POLL_INTERVAL_MINUTES * 60.0
 
-MAX_FILE_SIZE_BYTES: int = 50 * 1024 * 1024
+# Telegram Bot API rejects uploads > 50,000,000 bytes (including multipart/thumbnail overhead) with HTTP 413
+MAX_FILE_SIZE_BYTES: int = 49_000_000
 
 RX_API_KEY: str = os.getenv("RX_API_KEY", "").strip()
 RX_USER_ID: str = os.getenv("RX_USER_ID", "").strip()

@@ -9,6 +9,7 @@ import urllib.parse
 from collections import OrderedDict
 from typing import Optional
 from .base import BaseScraper, PostItem
+from .query_parser import compile_query_for_site
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +54,7 @@ class NozomiScraper(BaseScraper):
     Uses Nozomi binary .nozomi index files for instant ID lookups and
     asynchronous post JSON metadata fetching.
     """
+    SITE_CODE = "nz"
     BASE_URL = "https://j.gold-usergeneratedcontent.net"
 
     def __init__(self):
@@ -61,16 +63,22 @@ class NozomiScraper(BaseScraper):
             "Referer": "https://nozomi.la/",
         }
 
-    async def fetch_page(self, tags: str, page: int, limit: int = 100, **kwargs) -> list[PostItem]:
+    async def fetch_branch(
+        self,
+        query_tags: str,
+        page: int,
+        limit: int = 100,
+        min_id: Optional[int] = None,
+        **kwargs,
+    ) -> Optional[list[PostItem]]:
+        return await self.fetch_page(query_tags, page, limit=limit, min_id=min_id, **kwargs)
+
+    async def fetch_page(self, tags: str, page: int, limit: int = 100, **kwargs) -> Optional[list[PostItem]]:
         """
         Fetch a page (0-indexed) of posts matching the given tags from Nozomi.la.
-        Supports single tags, multi-tag AND (spaces), negation (-tag), and logical OR (|).
+        Supports full boolean queries (space=AND, |=OR, -=NOT, parentheses) compiled to DNF.
         """
-        tags_raw = tags.strip()
-        if "|" in tags_raw:
-            clauses = [c.strip() for c in tags_raw.split("|") if c.strip()]
-        else:
-            clauses = [tags_raw] if tags_raw else []
+        clauses = compile_query_for_site(tags, self.SITE_CODE)
 
         parsed_clauses: list[tuple[list[str], list[str]]] = []
         all_needed_tags: set[str] = set()

@@ -523,12 +523,12 @@ def format_help_rich() -> str:
 <p>• <code>all</code> — query all 5 platforms simultaneously<br/>
 <i>Sites can be combined using commas: <code>rx,gb</code> or <code>rp,nz</code></i></p>
 
-<p><b>Tag Syntax &amp; Logical Operators:</b><br/>
-• <b>Logical AND:</b> Space between tags. Post must match all tags (e.g. <code>/follow rx frieren solo</code>)<br/>
-• <b>Logical OR:</b> Pipe <code>|</code> symbol (e.g. <code>/follow all frieren | frieren_(sousou_no_frieren)</code>)<br/>
-• <b>Logical NOT:</b> Minus prefix <code>-</code> (e.g. <code>/follow rx frieren -animated</code>)<br/>
-• <b>Compound Names:</b> Spaces replaced with underscores <code>_</code>. Parentheses fully supported.<br/>
-• <b>Rating &amp; Score Filters:</b> <code>rating:explicit</code>, <code>score:]50</code></p>
+<p><b>Tag Syntax &amp; Logical Operators (Unified across all sites):</b><br/>
+• <b>Logical AND:</b> Space between tags (e.g. <code>/follow rx frieren solo</code>)<br/>
+• <b>Logical OR:</b> Pipe <code>|</code> symbol only (e.g. <code>/follow all frieren | frieren_(sousou_no_frieren)</code>)<br/>
+• <b>Logical NOT:</b> Minus prefix <code>-</code> on a tag or group (e.g. <code>-animated</code>, <code>-(animated | ai_generated)</code>)<br/>
+• <b>Grouping &amp; Precedence:</b> Parentheses <code>(...)</code> supported; tag suffixes like <code>_(series)</code> stay intact. Precedence: <code>NOT &gt; AND &gt; OR</code>. At least one positive tag is required per branch.<br/>
+• <b>Rating &amp; Score Filters:</b> <code>rating:explicit</code>, <code>score:&gt;50</code> (<code>rating:safe</code> auto-maps to <code>general</code> on Gelbooru; unsupported sites <code>nz</code>/<code>rp</code> are skipped with a warning)</p>
 
 <p><b>Forum Topic Commands:</b><br/>
 • <code>/follow [site(s)|all] [tags]</code> — bind topic to tags and start post collection<br/>
@@ -569,12 +569,12 @@ def format_help_text() -> str:
 • <code>all</code> — query all 5 platforms simultaneously
 <i>Sites can be combined using commas: <code>rx,gb</code> or <code>rp,nz</code></i>
 
-<b>Tag Syntax &amp; Logical Operators:</b>
+<b>Tag Syntax &amp; Logical Operators (Unified across all sites):</b>
 • <b>Logical AND:</b> Space between tags (e.g. <code>/follow rx frieren solo</code>)
-• <b>Logical OR:</b> Pipe symbol <code>|</code> (e.g. <code>/follow all frieren | frieren_(sousou_no_frieren)</code>)
-• <b>Logical NOT:</b> Minus prefix <code>-</code> (e.g. <code>/follow rx frieren -animated</code>)
-• <b>Compound Names:</b> Spaces replaced with underscores <code>_</code>. Parentheses supported.
-• <b>Filters:</b> <code>rating:explicit</code>, <code>score:]50</code>
+• <b>Logical OR:</b> Pipe symbol <code>|</code> only (e.g. <code>/follow all frieren | frieren_(sousou_no_frieren)</code>)
+• <b>Logical NOT:</b> Minus prefix <code>-</code> on a tag or group (e.g. <code>-animated</code>, <code>-(animated | ai_generated)</code>)
+• <b>Grouping &amp; Precedence:</b> Parentheses <code>(...)</code> supported; tag suffixes like <code>_(series)</code> stay intact. Precedence: <code>NOT &gt; AND &gt; OR</code>. At least one positive tag is required per branch.
+• <b>Filters:</b> <code>rating:explicit</code>, <code>score:&gt;50</code> (<code>rating:safe</code> auto-maps to <code>general</code> on Gelbooru; unsupported sites <code>nz</code>/<code>rp</code> are skipped with a warning)
 
 <b>Forum Topic Commands:</b>
 • <code>/follow [site(s)|all] [tags]</code> — bind topic to tags and start post collection

@@ -9,18 +9,8 @@ from .rx_classifier import classify_rx_tags
 
 logger = logging.getLogger(__name__)
 
-def format_rx_query(tags: str) -> str:
-    """Translates '|' delimiter into Rule34 native '( tag1 ~ tag2 )' OR syntax."""
-    tags = tags.strip()
-    if not tags:
-        return ""
-    if "|" in tags:
-        clauses = [c.strip().strip("()") for c in tags.split("|") if c.strip()]
-        if len(clauses) > 1:
-            return f"( {' ~ '.join(clauses)} )"
-    return tags
-
 class Rule34Scraper(BaseScraper):
+    SITE_CODE = "rx"
     BASE_URL = "https://api.rule34.xxx/index.php"
 
     def __init__(self):
@@ -28,12 +18,18 @@ class Rule34Scraper(BaseScraper):
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 BooruDownloader/1.0"
         }
 
-    async def fetch_page(self, tags: str, page: int, limit: int = 100, **kwargs) -> Optional[list[PostItem]]:
+    async def fetch_branch(
+        self,
+        query_tags: str,
+        page: int,
+        limit: int = 100,
+        min_id: Optional[int] = None,
+        **kwargs,
+    ) -> Optional[list[PostItem]]:
         if page > 2000:
-            logger.info(f"Rule34 search reached API depth limit (pid={page}) for tags '{tags}'. Marking end of archive.")
+            logger.info(f"Rule34 search reached API depth limit (pid={page}) for tags '{query_tags}'. Marking end of archive.")
             return []
 
-        query_tags = format_rx_query(tags)
         params = {
             "page": "dapi",
             "s": "post",
@@ -41,7 +37,7 @@ class Rule34Scraper(BaseScraper):
             "json": "1",
             "limit": str(limit),
             "pid": str(page),
-            "tags": query_tags
+            "tags": query_tags.strip()
         }
         if config.RX_API_KEY and config.RX_USER_ID:
             params["api_key"] = config.RX_API_KEY

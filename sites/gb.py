@@ -2,12 +2,14 @@ import asyncio
 import aiohttp
 import json
 import logging
+from typing import Optional
 from .base import BaseScraper, PostItem
 import config
 
 logger = logging.getLogger(__name__)
 
 class GelbooruScraper(BaseScraper):
+    SITE_CODE = "gb"
     API_URL = "https://gelbooru.com/index.php?page=dapi&s=post&q=index&json=1"
 
     def __init__(self):
@@ -16,7 +18,14 @@ class GelbooruScraper(BaseScraper):
             "Referer": "https://gelbooru.com/"
         }
 
-    async def fetch_page(self, tags: str, page: int, limit: int = 100, min_id: int | None = None, **kwargs) -> list[PostItem] | None:
+    async def fetch_branch(
+        self,
+        query_tags: str,
+        page: int,
+        limit: int = 100,
+        min_id: Optional[int] = None,
+        **kwargs,
+    ) -> Optional[list[PostItem]]:
         # Gelbooru strictly requires API credentials; anonymous access is disabled by Gelbooru
         if not (config.GELBOORU_API_KEY and config.GELBOORU_USER_ID):
             logger.warning(
@@ -25,34 +34,19 @@ class GelbooruScraper(BaseScraper):
             )
             return None
 
-        # Handle logical OR (|) across multiple tag sets
-        if "|" in tags:
-            clauses = [c.strip() for c in tags.split("|") if c.strip()]
-            if len(clauses) > 1:
-                results = await asyncio.gather(*(self.fetch_page(c, page, limit, min_id=min_id, **kwargs) for c in clauses))
-                valid_results = [r for r in results if r is not None]
-                if not valid_results and any(r is None for r in results):
-                    return None
-                merged: dict[int, PostItem] = {}
-                for r in valid_results:
-                    for item in r:
-                        merged[item.remote_id] = item
-                sorted_items = sorted(merged.values(), key=lambda x: x.remote_id, reverse=True)
-                return sorted_items[:limit]
-
-        query_tags = tags.strip()
+        clean_tags = query_tags.strip()
         effective_pid = page
 
         # If min_id is provided, use ID-based cursor pagination (id:<min_id) at pid=0.
         # This completely bypasses Gelbooru's 1000-post offset limit (pid 24) and insertion drift.
-        if min_id is not None and "id:<" not in query_tags:
-            query_tags = f"{query_tags} id:<{min_id}"
+        if min_id is not None and "id:<" not in clean_tags:
+            clean_tags = f"{clean_tags} id:<{min_id}"
             effective_pid = 0
 
         params = {
             "api_key": config.GELBOORU_API_KEY,
             "user_id": config.GELBOORU_USER_ID,
-            "tags": query_tags,
+            "tags": clean_tags,
             "pid": str(effective_pid),
             "limit": str(limit)
         }

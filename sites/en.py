@@ -6,28 +6,8 @@ from .base import BaseScraper, PostItem
 
 logger = logging.getLogger(__name__)
 
-def format_en_query(tags: str) -> str:
-    """Translates '|' delimiter into e621 native '~tag1 ~tag2' OR syntax."""
-    tags = tags.strip()
-    if "|" in tags:
-        clauses = [c.strip() for c in tags.split("|") if c.strip()]
-        if len(clauses) > 1:
-            or_parts = []
-            and_parts = []
-            for c in clauses:
-                tokens = c.split()
-                for t in tokens:
-                    if t.startswith("-") or ":" in t:
-                        and_parts.append(t)
-                    elif t.startswith("~"):
-                        or_parts.append(t)
-                    else:
-                        or_parts.append(f"~{t}")
-            all_parts = list(dict.fromkeys(or_parts + and_parts))
-            return " ".join(all_parts)
-    return tags
-
 class E621Scraper(BaseScraper):
+    SITE_CODE = "en"
     BASE_URL = "https://e621.net/posts.json"
 
     def _get_headers_and_auth(self):
@@ -40,16 +20,22 @@ class E621Scraper(BaseScraper):
             auth = aiohttp.BasicAuth(config.EN_LOGIN, config.EN_API_KEY)
         return headers, auth
 
-    async def fetch_page(self, tags: str, page: int, limit: int = 100, **kwargs) -> list[PostItem]:
+    async def fetch_branch(
+        self,
+        query_tags: str,
+        page: int,
+        limit: int = 100,
+        min_id: Optional[int] = None,
+        **kwargs,
+    ) -> Optional[list[PostItem]]:
         # e621 pages are 1-based
         page_num = max(1, page + 1)
         if page_num > 750:
-            logger.info(f"e621 search reached the 750 page limit for tags '{tags}'. Backfill complete.")
+            logger.info(f"e621 search reached the 750 page limit for tags '{query_tags}'. Backfill complete.")
             return []
 
-        query_tags = format_en_query(tags)
         params = {
-            "tags": query_tags,
+            "tags": query_tags.strip(),
             "page": str(page_num),
             "limit": str(min(320, limit))
         }

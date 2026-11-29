@@ -373,6 +373,36 @@ async def fetch_gelbooru_metadata(session: aiohttp.ClientSession, remote_id: int
 
     return list(dict.fromkeys(artists)), list(dict.fromkeys(characters)), original_url
 
+def _is_too_large_error(err_msg_lower: str) -> bool:
+    return any(
+        needle in err_msg_lower
+        for needle in ("request entity too large", "entity too large", "413", "file is too big")
+    )
+
+async def send_too_large_notice(bot: Bot, post, caption: str, download_url: str, size_bytes: int) -> bool:
+    """Sends a direct-link fallback message for files exceeding Telegram's upload limit."""
+    size_mb = size_bytes / (1024 * 1024)
+    text_message = (
+        f"{caption}\n\n"
+        f"<i>File exceeds Telegram 50 MB upload limit ({size_mb:.1f} MB). "
+        f"<a href='{download_url}'>Direct file link</a></i>"
+    )
+    txt_msg = await bot.send_message(
+        chat_id=post.chat_id,
+        message_thread_id=post.topic_id,
+        text=text_message,
+        parse_mode="HTML"
+    )
+    if getattr(txt_msg, "message_thread_id", None) != post.topic_id:
+        try:
+            await bot.delete_message(chat_id=post.chat_id, message_id=txt_msg.message_id)
+        except Exception:
+            pass
+        await delete_topic(post.chat_id, post.topic_id, purge_meta=True)
+        return False
+    await mark_post_status(post.id, "too_large")
+    return True
+
 async def record_and_log_transient(post, reason: str, min_cooldown: float = 0.0) -> None:
     """Persists retry count and exponential backoff so download/upload errors cannot spin infinitely."""
     attempts, permanent = await record_post_failure(
@@ -529,26 +559,7 @@ async def run_sender(bot: Bot):
                 # Download file to local temp buffer with early >50MB check
                 dl_status, dl_size = await download_file(session, download_url, temp_filepath)
                 if dl_status == "too_large":
-                    size_mb = dl_size // (1024 * 1024)
-                    text_message = (
-                        f"{caption}\n\n"
-                        f"<i>File exceeds 50 MB ({size_mb} MB). "
-                        f"<a href='{download_url}'>Direct file link</a></i>"
-                    )
-                    txt_msg = await bot.send_message(
-                        chat_id=post.chat_id,
-                        message_thread_id=post.topic_id,
-                        text=text_message,
-                        parse_mode="HTML"
-                    )
-                    if getattr(txt_msg, "message_thread_id", None) != post.topic_id:
-                        try:
-                            await bot.delete_message(chat_id=post.chat_id, message_id=txt_msg.message_id)
-                        except Exception:
-                            pass
-                        await delete_topic(post.chat_id, post.topic_id, purge_meta=True)
-                        continue
-                    await mark_post_status(post.id, "too_large")
+                    await send_too_large_notice(bot, post, caption, download_url, dl_size)
                     continue
                 elif dl_status == "transient_error":
                     await record_and_log_transient(post, f"Transient download error ({post.site})")
@@ -641,27 +652,9 @@ async def run_sender(bot: Bot):
                     )
 
                     if file_size > MAX_FILE_SIZE_BYTES:
-                        # Telegram Bot API cannot upload files > 50MB
-                        logger.info(f"Post {post.id} is >50MB ({file_size} bytes). Sending link fallback.")
-                        text_message = (
-                            f"{caption}\n\n"
-                            f"<i>File exceeds 50 MB ({file_size // (1024 * 1024)} MB). "
-                            f"<a href='{post.file_url}'>Direct file link</a></i>"
-                        )
-                        txt_msg = await bot.send_message(
-                            chat_id=post.chat_id,
-                            message_thread_id=post.topic_id,
-                            text=text_message,
-                            parse_mode="HTML"
-                        )
-                        if getattr(txt_msg, "message_thread_id", None) != post.topic_id:
-                            try:
-                                await bot.delete_message(chat_id=post.chat_id, message_id=txt_msg.message_id)
-                            except Exception:
-                                pass
-                            await delete_topic(post.chat_id, post.topic_id, purge_meta=True)
-                            continue
-                        await mark_post_status(post.id, "too_large")
+                        # Telegram Bot API cannot upload files > ~50MB
+                        logger.info(f"Post {post.id} is > limit ({file_size} bytes). Sending link fallback.")
+                        await send_too_large_notice(bot, post, caption, download_url, file_size)
                     else:
                         input_file = FSInputFile(temp_filepath)
                         post_reply_markup = get_duplicate_kb(post.id) if matched_duplicates else None
@@ -815,12 +808,28 @@ async def run_sender(bot: Bot):
                     await asyncio.sleep(e.retry_after)
                     continue
                 except (TelegramServerError, TelegramNetworkError) as e:
+                    err_msg = str(e).lower()
+                    if _is_too_large_error(err_msg):
+                        logger.warning(f"Telegram rejected post #{post.remote_id} (id={post.id}) as too large ({file_size} bytes). Sending link fallback.")
+                        try:
+                            await send_too_large_notice(bot, post, caption, download_url, file_size)
+                        except Exception as fallback_err:
+                            logger.error(f"Failed to send too_large notice for post {post.id}: {fallback_err}")
+                            await mark_post_status(post.id, "too_large", str(e))
+                        continue
                     await record_and_log_transient(post, f"Telegram network/server error: {e}")
                     await asyncio.sleep(5)
                     continue
                 except TelegramAPIError as e:
                     err_msg = str(e).lower()
                     logger.error(f"Telegram API error while sending post {post.id}: {e}")
+                    if _is_too_large_error(err_msg):
+                        try:
+                            await send_too_large_notice(bot, post, caption, download_url, file_size)
+                        except Exception as fallback_err:
+                            logger.error(f"Failed to send too_large notice for post {post.id}: {fallback_err}")
+                            await mark_post_status(post.id, "too_large", str(e))
+                        continue
                     if "thread not found" in err_msg or "message_thread_id_invalid" in err_msg:
                         logger.warning(f"Topic {post.topic_id} was deleted in Telegram. Purging topic from database.")
                         await delete_topic(post.chat_id, post.topic_id, purge_meta=True)

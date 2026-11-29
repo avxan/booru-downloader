@@ -3,12 +3,14 @@ import aiohttp
 import logging
 import re
 import xml.etree.ElementTree as ET
+from typing import Optional
 from .base import BaseScraper, PostItem
 from .rx_classifier import classify_tags
 
 logger = logging.getLogger(__name__)
 
 class PahealScraper(BaseScraper):
+    SITE_CODE = "rp"
     BASE_URL = "https://rule34.paheal.net/api/danbooru/find_posts"
 
     def __init__(self):
@@ -17,26 +19,18 @@ class PahealScraper(BaseScraper):
             "Cookie": "ui-tnc-agreed=true"
         }
 
-    async def fetch_page(self, tags: str, page: int, limit: int = 100, **kwargs) -> list[PostItem]:
-        # Handle logical OR (|) across multiple clauses concurrently
-        if "|" in tags:
-            clauses = [c.strip() for c in tags.split("|") if c.strip()]
-            if len(clauses) > 1:
-                results = await asyncio.gather(*(self.fetch_page(c, page, limit) for c in clauses))
-                valid_results = [r for r in results if r is not None]
-                if not valid_results and any(r is None for r in results):
-                    return None
-                merged: dict[int, PostItem] = {}
-                for r in valid_results:
-                    for item in r:
-                        merged[item.remote_id] = item
-                sorted_items = sorted(merged.values(), key=lambda x: x.remote_id, reverse=True)
-                return sorted_items[:limit]
-
+    async def fetch_branch(
+        self,
+        query_tags: str,
+        page: int,
+        limit: int = 100,
+        min_id: Optional[int] = None,
+        **kwargs,
+    ) -> Optional[list[PostItem]]:
         # Paheal uses 1-based pagination (page=1, 2, 3...)
         page_num = max(1, page + 1)
         params = {
-            "tags": tags.strip(),
+            "tags": query_tags.strip(),
             "limit": str(min(100, limit)),
             "page": str(page_num)
         }

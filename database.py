@@ -1,4 +1,5 @@
 import aiosqlite
+import json
 import logging
 import time
 from dataclasses import dataclass
@@ -23,6 +24,7 @@ class TopicRecord:
     last_page: int
     last_post_id: int
     created_at: str
+    clause_cursors: str = ""
 
 @dataclass
 class PostRecord:
@@ -69,10 +71,15 @@ async def init_db():
                 backfill_completed INTEGER DEFAULT 0,
                 last_page INTEGER DEFAULT 0,
                 last_post_id INTEGER DEFAULT 0,
+                clause_cursors TEXT DEFAULT '',
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE(chat_id, topic_id, site)
             );
         """)
+        try:
+            await db.execute("ALTER TABLE topics ADD COLUMN clause_cursors TEXT DEFAULT '';")
+        except Exception:
+            pass
 
         await db.execute("""
             CREATE TABLE IF NOT EXISTS posts (
@@ -280,15 +287,16 @@ async def add_or_update_topic(chat_id: int, topic_id: int, site: str, tags: str)
                 )
 
         await db.execute("""
-            INSERT INTO topics (chat_id, topic_id, site, tags, is_active, is_paused, backfill_completed, last_page, last_post_id)
-            VALUES (?, ?, ?, ?, 1, 0, 0, 0, 0)
+            INSERT INTO topics (chat_id, topic_id, site, tags, is_active, is_paused, backfill_completed, last_page, last_post_id, clause_cursors)
+            VALUES (?, ?, ?, ?, 1, 0, 0, 0, 0, '')
             ON CONFLICT(chat_id, topic_id, site) DO UPDATE SET
                 is_active = 1,
                 is_paused = 0,
                 tags = excluded.tags,
                 backfill_completed = CASE WHEN topics.tags = excluded.tags THEN topics.backfill_completed ELSE 0 END,
                 last_page = CASE WHEN topics.tags = excluded.tags THEN topics.last_page ELSE 0 END,
-                last_post_id = CASE WHEN topics.tags = excluded.tags THEN topics.last_post_id ELSE 0 END;
+                last_post_id = CASE WHEN topics.tags = excluded.tags THEN topics.last_post_id ELSE 0 END,
+                clause_cursors = CASE WHEN topics.tags = excluded.tags THEN topics.clause_cursors ELSE '' END;
         """, (chat_id, topic_id, site_clean, tags_clean))
         await db.commit()
 
@@ -312,7 +320,8 @@ async def get_topics_for_thread(chat_id: int, topic_id: int) -> list[TopicRecord
                     backfill_completed=bool(row["backfill_completed"]),
                     last_page=row["last_page"],
                     last_post_id=row["last_post_id"],
-                    created_at=row["created_at"]
+                    created_at=row["created_at"],
+                    clause_cursors=(row["clause_cursors"] or "") if "clause_cursors" in row.keys() else "",
                 )
                 for row in rows
             ]
@@ -334,15 +343,33 @@ async def set_topic_pause(chat_id: int, topic_id: int, is_paused: bool, site: Op
 async def resume_topic_backfill(chat_id: int, topic_id: int, site: Optional[str] = None):
     """Resets backfill_completed flag to 0 so collector resumes archiving older posts."""
     async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
         if site:
-            await db.execute(
-                "UPDATE topics SET backfill_completed = 0 WHERE chat_id = ? AND topic_id = ? AND site = ?",
-                (chat_id, topic_id, site.lower().strip())
-            )
+            query = "SELECT id, clause_cursors FROM topics WHERE chat_id = ? AND topic_id = ? AND site = ?"
+            params = (chat_id, topic_id, site.lower().strip())
         else:
+            query = "SELECT id, clause_cursors FROM topics WHERE chat_id = ? AND topic_id = ?"
+            params = (chat_id, topic_id)
+
+        async with db.execute(query, params) as cur:
+            rows = await cur.fetchall()
+
+        for r in rows:
+            raw_cc = r["clause_cursors"] if "clause_cursors" in r.keys() else ""
+            new_cc = raw_cc or ""
+            if new_cc:
+                try:
+                    parsed = json.loads(new_cc)
+                    if isinstance(parsed, dict):
+                        for v in parsed.values():
+                            if isinstance(v, dict):
+                                v["done"] = False
+                        new_cc = json.dumps(parsed)
+                except Exception:
+                    new_cc = ""
             await db.execute(
-                "UPDATE topics SET backfill_completed = 0 WHERE chat_id = ? AND topic_id = ?",
-                (chat_id, topic_id)
+                "UPDATE topics SET backfill_completed = 0, clause_cursors = ? WHERE id = ?",
+                (new_cc, r["id"])
             )
         await db.commit()
 
@@ -452,20 +479,37 @@ async def get_all_active_topics() -> list[TopicRecord]:
                     backfill_completed=bool(r["backfill_completed"]),
                     last_page=r["last_page"],
                     last_post_id=r["last_post_id"],
-                    created_at=r["created_at"]
+                    created_at=r["created_at"],
+                    clause_cursors=(r["clause_cursors"] or "") if "clause_cursors" in r.keys() else "",
                 )
                 for r in rows
             ]
 
-async def update_topic_progress(topic_db_id: int, last_page: int, last_post_id: int, backfill_done: bool):
+async def update_topic_progress(
+    topic_db_id: int,
+    last_page: int,
+    last_post_id: int,
+    backfill_done: bool,
+    clause_cursors: Optional[str] = None,
+):
     async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute("""
-            UPDATE topics SET 
-                last_page = ?,
-                last_post_id = MAX(last_post_id, ?),
-                backfill_completed = ?
-            WHERE id = ?
-        """, (last_page, last_post_id, 1 if backfill_done else 0, topic_db_id))
+        if clause_cursors is None:
+            await db.execute("""
+                UPDATE topics SET 
+                    last_page = ?,
+                    last_post_id = MAX(last_post_id, ?),
+                    backfill_completed = ?
+                WHERE id = ?
+            """, (last_page, last_post_id, 1 if backfill_done else 0, topic_db_id))
+        else:
+            await db.execute("""
+                UPDATE topics SET 
+                    last_page = ?,
+                    last_post_id = MAX(last_post_id, ?),
+                    backfill_completed = ?,
+                    clause_cursors = ?
+                WHERE id = ?
+            """, (last_page, last_post_id, 1 if backfill_done else 0, clause_cursors, topic_db_id))
         await db.commit()
 
 async def save_posts_batch(posts_data: list[dict]) -> int:
