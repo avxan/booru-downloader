@@ -1,13 +1,22 @@
+import array
 import asyncio
 import aiohttp
 import logging
 import socket
 import struct
+import time
 import urllib.parse
+from collections import OrderedDict
 from typing import Optional
 from .base import BaseScraper, PostItem
 
 logger = logging.getLogger(__name__)
+
+# Bounded in-memory TTL cache for full .nozomi tag index files to avoid re-downloading
+# multi-megabyte index files on every backfill page and poll cycle.
+_NOZOMI_INDEX_TTL_SECONDS = 600.0
+_NOZOMI_INDEX_MAX_ENTRIES = 64
+_NOZOMI_INDEX_CACHE: OrderedDict[str, tuple[float, array.array]] = OrderedDict()
 
 # Active Nozomi origin server IP (hosting j, w, v, g, qtn *.gold-usergeneratedcontent.net)
 NOZOMI_BACKEND_IP = "23.237.164.106"
@@ -98,10 +107,11 @@ class NozomiScraper(BaseScraper):
                     }
 
                     async with session.get(index_url, headers=range_headers) as resp:
-                        if resp.status not in (200, 206):
-                            if resp.status != 404:
-                                logger.warning(f"Nozomi tag index error {resp.status} for '{tags}'")
+                        if resp.status in (404, 416):
                             return []
+                        if resp.status not in (200, 206):
+                            logger.warning(f"Nozomi tag index error {resp.status} for '{tags}'")
+                            return None
 
                         raw = await resp.read()
                         count = len(raw) // 4
@@ -112,8 +122,20 @@ class NozomiScraper(BaseScraper):
                 # 2. Multi-tag search or OR (|) clauses -> fetch index sets, intersect positives, subtract negatives, union clauses
                 else:
                     tag_id_cache: dict[str, set[int]] = {}
+                    fetch_failed = False
 
                     async def fetch_tag_ids(tag_name: str) -> None:
+                        nonlocal fetch_failed
+                        now_mono = time.monotonic()
+                        cached = _NOZOMI_INDEX_CACHE.get(tag_name)
+                        if cached is not None:
+                            expires_at, cached_arr = cached
+                            if now_mono < expires_at:
+                                _NOZOMI_INDEX_CACHE.move_to_end(tag_name)
+                                tag_id_cache[tag_name] = set(cached_arr)
+                                return
+                            _NOZOMI_INDEX_CACHE.pop(tag_name, None)
+
                         enc = urllib.parse.quote(tag_name.replace("/", ""))
                         url = f"{self.BASE_URL}/nozomi/{enc}.nozomi"
                         try:
@@ -121,13 +143,29 @@ class NozomiScraper(BaseScraper):
                                 if r.status in (200, 206):
                                     data = await r.read()
                                     cnt = len(data) // 4
-                                    tag_id_cache[tag_name] = set(struct.unpack(f">{cnt}I", data))
+                                    ids_arr = array.array("I", struct.unpack(f">{cnt}I", data))
+                                    _NOZOMI_INDEX_CACHE[tag_name] = (now_mono + _NOZOMI_INDEX_TTL_SECONDS, ids_arr)
+                                    _NOZOMI_INDEX_CACHE.move_to_end(tag_name)
+                                    while len(_NOZOMI_INDEX_CACHE) > _NOZOMI_INDEX_MAX_ENTRIES:
+                                        _NOZOMI_INDEX_CACHE.popitem(last=False)
+                                    tag_id_cache[tag_name] = set(ids_arr)
                                     return
+                                if r.status == 404:
+                                    empty_arr = array.array("I")
+                                    _NOZOMI_INDEX_CACHE[tag_name] = (now_mono + _NOZOMI_INDEX_TTL_SECONDS, empty_arr)
+                                    tag_id_cache[tag_name] = set()
+                                    return
+                                logger.warning(f"Nozomi tag index HTTP {r.status} for '{tag_name}'")
+                                fetch_failed = True
+                                return
                         except Exception as e:
                             logger.warning(f"Error fetching Nozomi tag index for '{tag_name}': {e}")
-                        tag_id_cache[tag_name] = set()
+                            fetch_failed = True
+                            return
 
                     await asyncio.gather(*(fetch_tag_ids(t) for t in all_needed_tags))
+                    if fetch_failed:
+                        return None
 
                     total_result_ids: Optional[set[int]] = None
 

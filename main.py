@@ -3,6 +3,7 @@ import logging
 import sys
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
+from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.enums import ParseMode
 from aiogram.types import BotCommand, BotCommandScopeDefault, BotCommandScopeAllPrivateChats, BotCommandScopeAllGroupChats
 
@@ -50,9 +51,11 @@ async def main():
     logger.info("Initializing database...")
     await init_db()
 
-    # Initialize Bot and Dispatcher
+    # Initialize Bot and Dispatcher with a generous upload timeout (300s) for large videos up to 50 MB
+    session = AiohttpSession(timeout=300.0)
     bot = Bot(
         token=BOT_TOKEN,
+        session=session,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML)
     )
     dp = Dispatcher()

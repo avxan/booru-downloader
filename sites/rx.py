@@ -29,6 +29,10 @@ class Rule34Scraper(BaseScraper):
         }
 
     async def fetch_page(self, tags: str, page: int, limit: int = 100, **kwargs) -> Optional[list[PostItem]]:
+        if page > 2000:
+            logger.info(f"Rule34 search reached API depth limit (pid={page}) for tags '{tags}'. Marking end of archive.")
+            return []
+
         query_tags = format_rx_query(tags)
         params = {
             "page": "dapi",
@@ -65,6 +69,10 @@ class Rule34Scraper(BaseScraper):
                         try:
                             data = json.loads(text)
                         except Exception:
+                            lower_text = text.lower()
+                            if "too deep" in lower_text or "search depth" in lower_text:
+                                logger.info(f"Rule34 API depth limit reached on page {page}. Treating as end of archive.")
+                                return []
                             logger.warning(f"Rule34 non-JSON response on page {page}: {text[:100]}")
                             return None
 

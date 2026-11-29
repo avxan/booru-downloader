@@ -32,9 +32,11 @@ def force_memory_cleanup():
         except Exception:
             pass
 from database import (
+    MAX_POST_RETRIES,
     get_next_pending_post,
     mark_post_status,
     mark_post_uploaded,
+    record_post_failure,
     update_post_caption,
     get_post_by_id,
     find_duplicate_post,
@@ -65,14 +67,31 @@ def compute_file_md5(filepath: Path) -> str:
         logger.warning(f"Could not compute MD5 for {filepath}: {e}")
         return ""
 
-def compute_image_phash(filepath: Path) -> str:
+def analyze_image(filepath: Path) -> tuple[str, int, int]:
+    """Extracts perceptual hash and original (width, height) in a single image open."""
     try:
         with Image.open(filepath) as img:
+            orig_width, orig_height = img.size
             img.draft("L", (256, 256))
             img.thumbnail((256, 256), Image.Resampling.BILINEAR)
-            return str(imagehash.phash(img))
+            return str(imagehash.phash(img)), orig_width, orig_height
     except Exception:
-        return ""
+        return "", 0, 0
+
+def compute_image_phash(filepath: Path) -> str:
+    return analyze_image(filepath)[0]
+
+def can_send_as_telegram_photo(width: int, height: int, file_size: int) -> bool:
+    """Checks Telegram sendPhoto limits (<=10MB, w+h<=10000, aspect ratio<=20) before uploading."""
+    if file_size > MAX_PHOTO_SIZE_BYTES:
+        return False
+    if width <= 0 or height <= 0:
+        return True
+    if width + height > 10000:
+        return False
+    if max(width / height, height / width) > 20.0:
+        return False
+    return True
 
 IMAGE_EXTENSIONS = {"jpg", "jpeg", "png", "webp"}
 VIDEO_EXTENSIONS = {"mp4", "webm", "mov"}
@@ -354,10 +373,24 @@ async def fetch_gelbooru_metadata(session: aiohttp.ClientSession, remote_id: int
 
     return list(dict.fromkeys(artists)), list(dict.fromkeys(characters)), original_url
 
-_DOWNLOAD_ATTEMPTS: dict[int, int] = {}
-_DOWNLOAD_COOLDOWNS: dict[int, float] = {}
-MAX_TRANSIENT_ATTEMPTS: int = 3
-TRANSIENT_COOLDOWN_SECONDS: float = 60.0
+async def record_and_log_transient(post, reason: str, min_cooldown: float = 0.0) -> None:
+    """Persists retry count and exponential backoff so download/upload errors cannot spin infinitely."""
+    attempts, permanent = await record_post_failure(
+        post.id,
+        reason,
+        min_cooldown=min_cooldown,
+        max_retries=MAX_POST_RETRIES,
+    )
+    if permanent:
+        logger.warning(
+            f"Post #{post.remote_id} ({post.site}, id={post.id}) failed {attempts}/{MAX_POST_RETRIES} times "
+            f"({reason}). Marking as permanently failed."
+        )
+    else:
+        logger.warning(
+            f"Transient error for post #{post.remote_id} ({post.site}, id={post.id}) "
+            f"[attempt {attempts}/{MAX_POST_RETRIES}]: {reason}. Backing off before retry."
+        )
 
 async def run_sender(bot: Bot):
     """
@@ -418,14 +451,7 @@ async def run_sender(bot: Bot):
                     del_cnt = cleanup_temp_dir(max_age_seconds=1800)
                     if del_cnt > 0:
                         logger.info(f"Hourly cleanup: removed {del_cnt} stale temporary files.")
-                # Calculate active cooldown IDs to skip in get_next_pending_post
-                now_ts = time.time()
-                expired_cooldowns = [pid for pid, cd in _DOWNLOAD_COOLDOWNS.items() if cd <= now_ts]
-                for exp_id in expired_cooldowns:
-                    _DOWNLOAD_COOLDOWNS.pop(exp_id, None)
-                active_cooldown_ids = set(_DOWNLOAD_COOLDOWNS.keys())
-
-                post = await get_next_pending_post(skip_post_ids=active_cooldown_ids)
+                post = await get_next_pending_post()
                 if not post:
                     await asyncio.sleep(4)
                     continue
@@ -525,24 +551,7 @@ async def run_sender(bot: Bot):
                     await mark_post_status(post.id, "too_large")
                     continue
                 elif dl_status == "transient_error":
-                    attempts = _DOWNLOAD_ATTEMPTS.get(post.id, 0) + 1
-                    _DOWNLOAD_ATTEMPTS[post.id] = attempts
-
-                    if attempts >= MAX_TRANSIENT_ATTEMPTS:
-                        logger.warning(
-                            f"Transient download error for post #{post.remote_id} ({post.site}) failed {attempts} times. "
-                            f"Marking as failed (will be retried by periodic recovery)."
-                        )
-                        await mark_post_status(post.id, "failed", f"Download failed after {attempts} transient attempts")
-                        _DOWNLOAD_ATTEMPTS.pop(post.id, None)
-                        _DOWNLOAD_COOLDOWNS.pop(post.id, None)
-                    else:
-                        logger.warning(
-                            f"Transient download error for post #{post.remote_id} ({post.site}) [attempt {attempts}/{MAX_TRANSIENT_ATTEMPTS}]. "
-                            f"Putting post on {int(TRANSIENT_COOLDOWN_SECONDS)}s cooldown so other topics/posts proceed."
-                        )
-                        _DOWNLOAD_COOLDOWNS[post.id] = time.time() + TRANSIENT_COOLDOWN_SECONDS
-
+                    await record_and_log_transient(post, f"Transient download error ({post.site})")
                     await asyncio.sleep(2)
                     continue
                 elif dl_status != "ok":
@@ -569,12 +578,8 @@ async def run_sender(bot: Bot):
                         await mark_post_status(post.id, "uploaded")
                     except Exception as placeholder_err:
                         logger.error(f"Failed to send placeholder for post {post.id}: {placeholder_err}")
-                        await mark_post_status(post.id, "failed", f"Download failed: {dl_status}")
+                        await record_and_log_transient(post, f"Placeholder send failed ({dl_status}): {placeholder_err}")
                     continue
-
-                # Download successful: clear any transient error history for this post
-                _DOWNLOAD_ATTEMPTS.pop(post.id, None)
-                _DOWNLOAD_COOLDOWNS.pop(post.id, None)
 
                 # Convert .webm and .gif to .mp4 so Telegram clients play them as native videos with controls and preview
                 if ext in ("webm", "gif", "mov"):
@@ -594,12 +599,12 @@ async def run_sender(bot: Bot):
                     file_size = temp_filepath.stat().st_size
                     if file_size == 0:
                         logger.warning(f"Downloaded file for post #{post.remote_id} ({post.site}) is 0 bytes (empty/corrupted).")
-                        await mark_post_status(post.id, "failed", "Downloaded file is 0 bytes")
+                        await mark_post_status(post.id, "failed", "Downloaded file is 0 bytes", permanent=True)
                         continue
 
-                    # Deduplication (MD5 and visual pHash)
+                    # Deduplication (MD5 and visual pHash) and image dimension check
                     file_md5 = compute_file_md5(temp_filepath)
-                    file_phash = compute_image_phash(temp_filepath)
+                    file_phash, img_width, img_height = analyze_image(temp_filepath) if ext in IMAGE_EXTENSIONS else ("", 0, 0)
 
                     matched_duplicates = await find_all_duplicate_posts(
                         chat_id=post.chat_id,
@@ -663,7 +668,7 @@ async def run_sender(bot: Bot):
                         
                         sent_msg = None
                         if ext in IMAGE_EXTENSIONS:
-                            if file_size <= MAX_PHOTO_SIZE_BYTES:
+                            if can_send_as_telegram_photo(img_width, img_height, file_size):
                                 try:
                                     sent_msg = await bot.send_photo(
                                         chat_id=post.chat_id,
@@ -688,8 +693,11 @@ async def run_sender(bot: Bot):
                                     else:
                                         raise
                             else:
-                                # High-res image between 10MB and 50MB: Send as uncompressed document
-                                logger.info(f"Post #{post.remote_id} image size {file_size} bytes (>10MB). Sending as uncompressed document.")
+                                # Image exceeds Telegram photo size (>10MB) or dimension/aspect limits: send directly as document
+                                logger.info(
+                                    f"Post #{post.remote_id} image ({img_width}x{img_height}, {file_size} bytes) "
+                                    f"outside sendPhoto limits. Sending as uncompressed document."
+                                )
                                 sent_msg = await bot.send_document(
                                     chat_id=post.chat_id,
                                     message_thread_id=post.topic_id,
@@ -799,11 +807,15 @@ async def run_sender(bot: Bot):
 
                 except TelegramRetryAfter as e:
                     logger.warning(f"Telegram FloodWait: sleeping for {e.retry_after}s.")
+                    await record_and_log_transient(
+                        post,
+                        f"Telegram FloodWait ({e.retry_after}s)",
+                        min_cooldown=float(e.retry_after) + 1.0,
+                    )
                     await asyncio.sleep(e.retry_after)
-                    # Do not mark as failed; retry next loop
                     continue
                 except (TelegramServerError, TelegramNetworkError) as e:
-                    logger.warning(f"Telegram transient network error for post {post.id}: {e}. Retrying in 5s.")
+                    await record_and_log_transient(post, f"Telegram network/server error: {e}")
                     await asyncio.sleep(5)
                     continue
                 except TelegramAPIError as e:
@@ -827,10 +839,10 @@ async def run_sender(bot: Bot):
                         "bad gateway", "service unavailable", "internal server error",
                         "gateway timeout", "failed to fetch"
                     )):
-                        logger.warning(f"Transient error sending post {post.id}: {e}. Retrying next cycle.")
+                        await record_and_log_transient(post, f"Telegram transient API error: {e}")
                         await asyncio.sleep(5)
                         continue
-                    await mark_post_status(post.id, "failed", str(e))
+                    await mark_post_status(post.id, "failed", str(e), permanent=True)
                 finally:
                     # Clean up temporary files for this post immediately
                     base_stem = temp_filepath.stem

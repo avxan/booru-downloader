@@ -1,11 +1,14 @@
 import aiosqlite
 import logging
+import time
 from dataclasses import dataclass
 from typing import Optional
 from config import DB_PATH
 from blacklist import log_blacklisted_post
 
 logger = logging.getLogger(__name__)
+
+MAX_POST_RETRIES = 6
 
 @dataclass
 class TopicRecord:
@@ -92,6 +95,8 @@ async def init_db():
                 error_msg TEXT,
                 part_index INTEGER DEFAULT 0,
                 total_parts INTEGER DEFAULT 1,
+                retry_count INTEGER DEFAULT 0,
+                next_retry_at REAL DEFAULT 0,
                 UNIQUE(site, remote_id, part_index, topic_id)
             );
         """)
@@ -110,7 +115,9 @@ async def init_db():
             ("phash", "TEXT DEFAULT ''"),
             ("tg_message_id", "INTEGER DEFAULT 0"),
             ("duplicate_of_id", "INTEGER DEFAULT 0"),
-            ("caption", "TEXT DEFAULT ''")
+            ("caption", "TEXT DEFAULT ''"),
+            ("retry_count", "INTEGER DEFAULT 0"),
+            ("next_retry_at", "REAL DEFAULT 0"),
         ]:
             try:
                 await db.execute(f"ALTER TABLE posts ADD COLUMN {col_name} {col_type};")
@@ -120,6 +127,7 @@ async def init_db():
         await db.execute("CREATE INDEX IF NOT EXISTS idx_posts_topic_md5 ON posts(topic_id, md5);")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_posts_topic_phash ON posts(topic_id, phash);")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_posts_pending_sort ON posts(status, remote_id, part_index, id);")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_posts_pending_retry ON posts(status, next_retry_at, remote_id, part_index, id);")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_posts_topic_status_tgmsg ON posts(topic_id, status, tg_message_id);")
 
         # Check if part_index migration is needed for multi-image posts
@@ -535,6 +543,7 @@ async def get_next_pending_post(skip_post_ids: Optional[set[int]] = None) -> Opt
         ordered_topics = topic_ids[split_idx:] + topic_ids[:split_idx]
 
         # 2. Iterate through topics in Round-Robin order to find the first one with a pending post
+        now_ts = time.time()
         skip_clause = ""
         skip_params: list = []
         if skip_post_ids:
@@ -547,11 +556,13 @@ async def get_next_pending_post(skip_post_ids: Optional[set[int]] = None) -> Opt
                 SELECT p.*, t.chat_id, t.topic_id AS tg_topic_id
                 FROM posts p
                 JOIN topics t ON p.topic_id = t.id
-                WHERE p.topic_id = ? AND p.status = 'pending' {skip_clause}
+                WHERE p.topic_id = ? AND p.status = 'pending'
+                  AND COALESCE(p.next_retry_at, 0) <= ?
+                  {skip_clause}
                 ORDER BY p.remote_id ASC, p.part_index ASC, p.id ASC
                 LIMIT 1
             """
-            async with db.execute(query, [tid] + skip_params) as cur:
+            async with db.execute(query, [tid, now_ts] + skip_params) as cur:
                 row = await cur.fetchone()
                 if row:
                     _LAST_SERVICED_TOPIC_ROWID = tid
@@ -580,61 +591,64 @@ async def get_next_pending_post(skip_post_ids: Optional[set[int]] = None) -> Opt
                         caption=row["caption"] or "" if "caption" in row.keys() else ""
                     )
 
-        # Fallback if all posts were filtered out by skip_post_ids
-        if skip_post_ids:
-            for tid in ordered_topics:
-                query_fallback = """
-                    SELECT p.*, t.chat_id, t.topic_id AS tg_topic_id
-                    FROM posts p
-                    JOIN topics t ON p.topic_id = t.id
-                    WHERE p.topic_id = ? AND p.status = 'pending'
-                    ORDER BY p.remote_id ASC, p.part_index ASC, p.id ASC
-                    LIMIT 1
-                """
-                async with db.execute(query_fallback, (tid,)) as cur:
-                    row = await cur.fetchone()
-                    if row:
-                        _LAST_SERVICED_TOPIC_ROWID = tid
-                        return PostRecord(
-                            id=row["id"],
-                            topic_id=row["tg_topic_id"],
-                            chat_id=row["chat_id"],
-                            site=row["site"],
-                            remote_id=row["remote_id"],
-                            file_url=row["file_url"],
-                            preview_url=row["preview_url"],
-                            file_ext=row["file_ext"],
-                            file_size=row["file_size"],
-                            tags=row["tags"],
-                            score=row["score"],
-                            source_url=row["source_url"],
-                            artists=row["artists"] or "",
-                            characters=row["characters"] or "",
-                            status=row["status"],
-                            part_index=row["part_index"] or 0 if "part_index" in row.keys() else 0,
-                            total_parts=row["total_parts"] or 1 if "total_parts" in row.keys() else 1,
-                            md5=row["md5"] or "" if "md5" in row.keys() else "",
-                            phash=row["phash"] or "" if "phash" in row.keys() else "",
-                            tg_message_id=row["tg_message_id"] or 0 if "tg_message_id" in row.keys() else 0,
-                            duplicate_of_id=row["duplicate_of_id"] or 0 if "duplicate_of_id" in row.keys() else 0,
-                            caption=row["caption"] or "" if "caption" in row.keys() else ""
-                        )
-
         return None
 
-async def mark_post_status(post_id: int, status: str, error_msg: Optional[str] = None):
+async def mark_post_status(post_id: int, status: str, error_msg: Optional[str] = None, permanent: bool = False):
     async with aiosqlite.connect(DB_PATH) as db:
         if status == 'uploaded':
             await db.execute(
-                "UPDATE posts SET status = ?, posted_at = CURRENT_TIMESTAMP, error_msg = NULL WHERE id = ?",
+                "UPDATE posts SET status = ?, posted_at = CURRENT_TIMESTAMP, error_msg = NULL, retry_count = 0, next_retry_at = 0 WHERE id = ?",
                 (status, post_id)
+            )
+        elif permanent and status == 'failed':
+            await db.execute(
+                "UPDATE posts SET status = ?, error_msg = ?, retry_count = ?, next_retry_at = 0 WHERE id = ?",
+                (status, error_msg, MAX_POST_RETRIES, post_id)
             )
         else:
             await db.execute(
-                "UPDATE posts SET status = ?, error_msg = ? WHERE id = ?",
+                "UPDATE posts SET status = ?, error_msg = ?, next_retry_at = 0 WHERE id = ?",
                 (status, error_msg, post_id)
             )
         await db.commit()
+
+async def record_post_failure(
+    post_id: int,
+    error_msg: str,
+    cooldown_seconds: Optional[float] = None,
+    min_cooldown: float = 0.0,
+    max_retries: int = MAX_POST_RETRIES,
+) -> tuple[int, bool]:
+    """
+    Records a transient failure for a post, advancing retry_count and setting next_retry_at.
+    Marks the post permanently 'failed' once max_retries is reached so it does not loop forever.
+    Returns (new_retry_count, is_permanent_failure).
+    """
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute(
+            "SELECT COALESCE(retry_count, 0) FROM posts WHERE id = ?",
+            (post_id,)
+        ) as cur:
+            row = await cur.fetchone()
+        current_retries = int(row[0]) if row and row[0] is not None else 0
+        new_retries = current_retries + 1
+        permanent = new_retries >= max_retries
+
+        if permanent:
+            await db.execute(
+                "UPDATE posts SET status = 'failed', error_msg = ?, retry_count = ?, next_retry_at = 0 WHERE id = ?",
+                (error_msg, new_retries, post_id)
+            )
+        else:
+            backoff = min(3600.0, 60.0 * (2 ** max(0, new_retries - 1))) if cooldown_seconds is None else cooldown_seconds
+            effective_cooldown = max(min_cooldown, backoff)
+            next_retry = time.time() + max(0.0, effective_cooldown)
+            await db.execute(
+                "UPDATE posts SET status = 'pending', error_msg = ?, retry_count = ?, next_retry_at = ? WHERE id = ?",
+                (error_msg, new_retries, next_retry, post_id)
+            )
+        await db.commit()
+        return new_retries, permanent
 
 async def mark_post_uploaded(
     post_id: int, 
@@ -650,6 +664,8 @@ async def mark_post_uploaded(
             SET status = 'uploaded', 
                 posted_at = CURRENT_TIMESTAMP, 
                 error_msg = NULL,
+                retry_count = 0,
+                next_retry_at = 0,
                 tg_message_id = ?,
                 md5 = CASE WHEN ? != '' THEN ? ELSE md5 END,
                 phash = ?,
@@ -895,10 +911,13 @@ async def unlink_duplicate_post(post_id: int):
                 """, (new_root_id, post_id, new_root_id))
         await db.commit()
 
-async def reset_failed_posts() -> int:
-    """Resets failed posts back to pending so sender can retry them with updated handlers."""
+async def reset_failed_posts(max_retries: int = MAX_POST_RETRIES) -> int:
+    """Resets failed posts that have not exhausted max_retries back to pending."""
     async with aiosqlite.connect(DB_PATH) as db:
-        cursor = await db.execute("UPDATE posts SET status = 'pending', error_msg = NULL WHERE status = 'failed'")
+        cursor = await db.execute(
+            "UPDATE posts SET status = 'pending', error_msg = NULL, next_retry_at = 0 WHERE status = 'failed' AND COALESCE(retry_count, 0) < ?",
+            (max_retries,)
+        )
         await db.commit()
         return cursor.rowcount
 

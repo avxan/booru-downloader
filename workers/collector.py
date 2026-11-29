@@ -27,6 +27,7 @@ async def run_collector():
                 await asyncio.sleep(5)
                 continue
 
+            did_work = False
             for topic in active_topics:
                 if topic.is_paused:
                     continue
@@ -38,6 +39,8 @@ async def run_collector():
                     if now - last_poll < config.POLL_INTERVAL_SECONDS:
                         continue
                     topic_last_poll[topic.id] = now
+
+                did_work = True
 
                 try:
                     scraper = get_scraper(topic.site)
@@ -72,6 +75,17 @@ async def run_collector():
                         await update_topic_progress(topic.id, page_to_fetch, topic.last_post_id, backfill_done=True)
                     await asyncio.sleep(config.SCRAPE_INTERVAL_SECONDS)
                     continue
+
+                # Guard against cursor pagination stalling (e.g. API ignoring id:<min_id>)
+                if not topic.backfill_completed and topic.site == "gb" and min_id is not None:
+                    if not any(it.remote_id < min_id for it in items):
+                        logger.warning(
+                            f"Topic {topic.id} ({topic.site}): Cursor pagination stalled at min_id={min_id} "
+                            f"(no items older than cursor). Marking backfill completed to prevent infinite loop."
+                        )
+                        await update_topic_progress(topic.id, page_to_fetch, topic.last_post_id, backfill_done=True)
+                        await asyncio.sleep(config.SCRAPE_INTERVAL_SECONDS)
+                        continue
 
                 # Prepare post records
                 posts_to_insert = []
@@ -129,6 +143,9 @@ async def run_collector():
                             backfill_done=True
                         )
                     await asyncio.sleep(config.SCRAPE_INTERVAL_SECONDS)
+
+            if not did_work:
+                await asyncio.sleep(5)
 
         except asyncio.CancelledError:
             logger.info("Collector worker stopped.")
